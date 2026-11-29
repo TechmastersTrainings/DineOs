@@ -1,0 +1,193 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChefHat, Clock, LogOut, RefreshCw, Wifi } from "lucide-react";
+import { PortalGuard } from "@/components/portal-guard";
+import { Alert, Badge, Button, EmptyState } from "@/components/ui";
+import { apiFetch } from "@/lib/api";
+import { useAuthStore } from "@/stores/auth";
+
+interface KDSTicket {
+  ticket_id: string;
+  order_id: string;
+  order_number: string;
+  round_number: number;
+  customer_summary: string | null;
+  waiter_name: string | null;
+  branch_id: string;
+  table_number: string;
+  status: "PENDING" | "ACCEPTED" | "PREPARING" | "READY";
+  notes: string | null;
+  created_at: string;
+  items: {
+    id: string;
+    item_name: string;
+    variant_name: string | null;
+    quantity: number;
+    special_instructions: string | null;
+  }[];
+}
+
+function elapsedMinutes(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  const m = Math.floor(diffSec / 60);
+  const s = diffSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+export default function KDSPage() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { user, accessToken, clearSession } = useAuthStore();
+  const [wsConnected, setWsConnected] = useState(false);
+  const [, setTick] = useState(0);
+
+  const ticketsQuery = useQuery({
+    queryKey: ["kds-tickets"],
+    queryFn: () => apiFetch<KDSTicket[]>("/kds/tickets"),
+    enabled: Boolean(user),
+    refetchInterval: 8_000,
+  });
+
+  useEffect(() => {
+    const timer = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!accessToken || !user?.branch_ids?.[0]) return;
+    const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8000/ws";
+    const ws = new WebSocket(`${wsBase}/branches/${user.branch_ids[0]}?token=${encodeURIComponent(accessToken)}`);
+    ws.onopen = () => setWsConnected(true);
+    ws.onclose = () => setWsConnected(false);
+    ws.onmessage = () => {
+      queryClient.invalidateQueries({ queryKey: ["kds-tickets"] });
+    };
+    return () => ws.close();
+  }, [accessToken, user?.branch_ids, queryClient]);
+
+  const transition = useMutation({
+    mutationFn: ({ orderId, toStatus }: { orderId: string; toStatus: string }) =>
+      apiFetch(`/kds/tickets/${orderId}/transition`, {
+        method: "POST",
+        body: JSON.stringify({ to_status: toStatus }),
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["kds-tickets"] }),
+  });
+
+  const handleLogout = async () => {
+    await apiFetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    clearSession();
+    router.push("/kds/login");
+  };
+
+  const nextAction: Record<string, { label: string; toStatus: string; variant: "primary" | "secondary" | "olive" }> = {
+    PENDING: { label: "Accept Order", toStatus: "ACCEPTED", variant: "secondary" },
+    ACCEPTED: { label: "Start Preparation", toStatus: "PREPARING", variant: "primary" },
+    PREPARING: { label: "Mark Ready", toStatus: "READY", variant: "olive" },
+  };
+
+  return (
+    <PortalGuard allowedRoles={["KITCHEN"]} portalName="Kitchen Display System" loginPath="/kds/login" dark>
+    <div className="min-h-screen bg-[#171918] text-[#F8F6F1]">
+      <header className="border-b border-[#2E332F] bg-[#202321] px-6 py-4">
+        <div className="mx-auto flex max-w-7xl items-center justify-between">
+          <div className="flex items-center gap-3">
+            <ChefHat className="h-6 w-6 text-[#C76E4A]" />
+            <div>
+              <h1 className="text-lg font-bold">Kitchen Display System</h1>
+              <p className="text-xs text-[#87968A]">{user?.full_name} • {ticketsQuery.data?.length ?? 0} active tickets</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <Badge tone={wsConnected ? "success" : "warning"}>
+              <Wifi className="mr-1 h-3 w-3" /> {wsConnected ? "Live Sync" : "Polling Sync"}
+            </Badge>
+            <Button variant="outline" size="sm" onClick={() => ticketsQuery.refetch()}>
+              <RefreshCw className="h-4 w-4" /> Sync
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              <LogOut className="h-4 w-4" /> Sign Out
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl p-6">
+        {ticketsQuery.isError && (
+          <Alert type="error" message="Failed to load kitchen tickets" onRetry={() => ticketsQuery.refetch()} />
+        )}
+
+        {!ticketsQuery.data?.length ? (
+          <div className="mt-10 rounded-lg border border-dashed border-[#3A3F3B] p-12 text-center">
+            <EmptyState title="Kitchen queue is clear" description="New customer QR orders will appear here automatically." />
+          </div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {ticketsQuery.data.map((t) => {
+              const action = nextAction[t.status];
+              return (
+                <div
+                  key={t.ticket_id}
+                  className="rounded-lg border border-[#E9E5DC] border-t-4 border-t-[#C76E4A] bg-white p-4 text-[#202321]"
+                >
+                  <div className="mb-2 flex items-center justify-between">
+                    <strong className="text-xl">Table {t.table_number}</strong>
+                    <Badge tone={t.status === "READY" ? "success" : t.status === "PREPARING" ? "warning" : "info"}>
+                      <Clock className="mr-1 h-3 w-3" /> {elapsedMinutes(t.created_at)}
+                    </Badge>
+                  </div>
+                  <div className="mb-1 flex items-center justify-between font-mono text-xs text-[#747A75]">
+                    <span>Round {String(t.round_number || 1).padStart(2, "0")} • {t.order_number}</span>
+                    <span>{t.status}</span>
+                  </div>
+                  {(t.customer_summary || t.waiter_name) && (
+                    <div className="mb-2 text-xs text-[#566B52] font-medium">
+                      {t.customer_summary ? `Guests: ${t.customer_summary}` : ""}
+                      {t.customer_summary && t.waiter_name ? " • " : ""}
+                      {t.waiter_name ? `Waiter: ${t.waiter_name}` : ""}
+                    </div>
+                  )}
+                  <ul className="mb-3 space-y-1.5 border-y border-[#E9E5DC] py-3 text-base font-semibold">
+                    {t.items.map((it) => (
+                      <li key={it.id}>
+                        {it.quantity}x {it.item_name}
+                        {it.variant_name ? ` (${it.variant_name})` : ""}
+                        {it.special_instructions && (
+                          <div className="mt-0.5 rounded bg-[#FDF6E9] px-2 py-1 text-xs font-normal text-[#9E6E20]">
+                            Note: {it.special_instructions}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {t.notes && (
+                    <div className="mb-3 rounded bg-[#FDF6E9] px-2.5 py-1.5 text-xs text-[#9E6E20]">
+                      Order Note: {t.notes}
+                    </div>
+                  )}
+                  {action ? (
+                    <Button
+                      variant={action.variant}
+                      size="lg"
+                      className="w-full"
+                      loading={transition.isPending}
+                      onClick={() => transition.mutate({ orderId: t.order_id, toStatus: action.toStatus })}
+                    >
+                      {action.label}
+                    </Button>
+                  ) : (
+                    <Badge tone="success">Ready for Waiter Pickup</Badge>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+    </PortalGuard>
+  );
+}

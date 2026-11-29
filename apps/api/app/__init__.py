@@ -1,0 +1,1 @@
+"""DineOS FastAPI Modular Monolith."""

@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --color-charcoal: #202321;
+  --color-ivory: #F8F6F1;
+  --color-white: #FFFFFF;
+  --color-stone: #E9E5DC;
+  --color-sage: #87968A;
+  --color-slate: #747A75;
+  --color-terracotta: #C76E4A;
+  --color-olive: #566B52;
+  --color-success: #32845B;
+  --color-warning: #D49A42;
+  --color-error: #C6534B;
+  --color-info: #537C9D;
+}
+
+body {
+  background-color: var(--color-ivory);
+  color: var(--color-charcoal);
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
