@@ -30,6 +30,10 @@ interface KDSTicket {
   }[];
 }
 
+function elapsedMinutesCount(iso: string): number {
+  return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+}
+
 function elapsedMinutes(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   const m = Math.floor(diffSec / 60);
@@ -135,7 +139,17 @@ export default function KDSPage() {
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <strong className="text-xl">Table {t.table_number}</strong>
-                    <Badge tone={t.status === "READY" ? "success" : t.status === "PREPARING" ? "warning" : "info"}>
+                    <Badge
+                      tone={
+                        t.status === "READY"
+                          ? "success"
+                          : elapsedMinutesCount(t.created_at) >= 15
+                            ? "error"
+                            : elapsedMinutesCount(t.created_at) >= 10 || t.status === "PREPARING"
+                              ? "warning"
+                              : "info"
+                      }
+                    >
                       <Clock className="mr-1 h-3 w-3" /> {elapsedMinutes(t.created_at)}
                     </Badge>
                   </div>

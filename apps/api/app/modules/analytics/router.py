@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import TenantContext, require_permissions
-from app.models.billing import Payment
+from app.models.billing import Invoice, Payment
 from app.models.foundation import Role, Staff, User
 from app.models.ordering import DiningTable, Order, OrderItem
 from app.models.platform import Review
@@ -48,8 +48,27 @@ async def get_owner_overview(
         )
     ).scalars().all()
     payment_summary: dict[str, float] = {}
+    total_collected = Decimal("0.00")
     for p in payments:
         payment_summary[p.method] = round(payment_summary.get(p.method, 0.0) + float(p.amount), 2)
+        total_collected += Decimal(p.amount)
+
+    paid_invoices = (
+        await db.execute(
+            select(Invoice)
+            .where(Invoice.restaurant_id == ctx.restaurant_id, Invoice.payment_status == "PAID")
+            .order_by(Invoice.created_at.desc())
+            .limit(15)
+        )
+    ).scalars().all()
+    total_bills = (
+        await db.execute(
+            select(func.count(Invoice.id)).where(
+                Invoice.restaurant_id == ctx.restaurant_id,
+                Invoice.payment_status == "PAID",
+            )
+        )
+    ).scalar_one()
 
     popular_rows = (
         await db.execute(
@@ -105,7 +124,21 @@ async def get_owner_overview(
         "total_tables": len(tables),
         "pending_orders": pending_orders,
         "completed_orders": completed_orders,
+        "total_collected": float(total_collected.quantize(Decimal("0.01"))),
+        "total_bills": int(total_bills),
         "payment_summary": payment_summary,
+        "recent_bills": [
+            {
+                "id": inv.id,
+                "invoice_number": inv.invoice_number,
+                "subtotal_amount": float(inv.subtotal_amount),
+                "cgst_amount": float(inv.cgst_amount),
+                "sgst_amount": float(inv.sgst_amount),
+                "total_amount": float(inv.total_amount),
+                "created_at": inv.created_at,
+            }
+            for inv in paid_invoices
+        ],
         "popular_dishes": [{"item_name": r[0], "quantity": int(r[1])} for r in popular_rows],
         "waiter_performance": waiter_performance,
         "reviews": [

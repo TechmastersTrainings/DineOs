@@ -62,6 +62,15 @@ interface OrderSummary {
   notes?: string | null;
   items: OrderItemSummary[];
 }
+const ORDER_PROGRESS_STEPS = ["PENDING", "ACCEPTED", "PREPARING", "READY", "SERVED"] as const;
+const ORDER_PROGRESS_LABELS: Record<string, string> = {
+  PENDING: "Sent",
+  ACCEPTED: "Accepted",
+  PREPARING: "Cooking",
+  READY: "Ready",
+  SERVED: "Served",
+};
+
 const ORDER_STATUS_META: Record<
   string,
   { label: string; tone: "success" | "warning" | "error" | "info" | "neutral" }
@@ -347,6 +356,22 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
                       </span>
                       <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                     </div>
+                    {o.status !== "CANCELLED" && (
+                      <div className="mb-2.5 grid grid-cols-5 gap-1">
+                        {ORDER_PROGRESS_STEPS.map((step, idx) => {
+                          const activeIdx = ORDER_PROGRESS_STEPS.indexOf(o.status as (typeof ORDER_PROGRESS_STEPS)[number]);
+                          const reached = activeIdx >= idx;
+                          return (
+                            <div key={step} className="text-center">
+                              <div className={`h-1.5 rounded-full ${reached ? "bg-[#32845B]" : "bg-[#E9E5DC]"}`} />
+                              <span className={`mt-1 block text-[10px] ${reached ? "font-semibold text-[#202321]" : "text-[#87968A]"}`}>
+                                {ORDER_PROGRESS_LABELS[step]}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                     <ul className="space-y-1.5 border-t border-[#E9E5DC] pt-2 text-xs">
                       {o.items.map((item) => (
                         <li key={item.id} className="flex items-start justify-between gap-2">

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Bell, CheckCircle2, ChefHat, LogOut, Minus, Plus, Printer, QrCode, Send, Smartphone, Trash2, Users, Utensils, X } from "lucide-react";
+import { Banknote, Bell, CheckCircle2, ChefHat, LogOut, Minus, Plus, Printer, QrCode, RotateCcw, Send, Smartphone, Trash2, Users, Utensils, Volume2, VolumeX, X } from "lucide-react";
 import { PortalGuard } from "@/components/portal-guard";
 import { Alert, Badge, Button, Card, EmptyState } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
@@ -97,6 +97,30 @@ export default function WaiterPage() {
     line_items: { item_name: string; quantity: number; line_total: number }[];
   } | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const prevAlertCountRef = useRef<number | null>(null);
+
+  const playChime = () => {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+    } catch {
+      // ignore autoplay restrictions
+    }
+  };
 
   const overviewQuery = useQuery({
     queryKey: ["waiter-overview"],
@@ -185,6 +209,18 @@ export default function WaiterPage() {
     onError: (err) => setNotice({ type: "error", message: err instanceof Error ? err.message : "Payment failed" }),
   });
 
+  const resetTable = useMutation({
+    mutationFn: (tableId: string) =>
+      apiFetch<{ table_number: string }>(`/waiter/tables/${tableId}/reset`, { method: "POST" }),
+    onSuccess: (res) => {
+      setSelectedTableId(null);
+      setPaymentQrSvg(null);
+      setNotice({ type: "success", message: `Table ${res.table_number} freed and ready for the next customer.` });
+      queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
+    },
+    onError: (err) => setNotice({ type: "error", message: err instanceof Error ? err.message : "Reset failed" }),
+  });
+
   const loadPaymentQr = async (tableId: string) => {
     setPaymentQrSvg(null);
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
@@ -198,6 +234,15 @@ export default function WaiterPage() {
 
   const data = overviewQuery.data;
   const detail = detailQuery.data;
+
+  useEffect(() => {
+    if (!data) return;
+    const alertCount = data.kpis.pending_carts + data.kpis.ready_orders + data.service_requests.length;
+    if (prevAlertCountRef.current !== null && alertCount > prevAlertCountRef.current) {
+      playChime();
+    }
+    prevAlertCountRef.current = alertCount;
+  }, [data]);
 
   const handleLogout = async () => {
     await apiFetch("/auth/logout", { method: "POST" }).catch(() => undefined);
@@ -219,9 +264,20 @@ export default function WaiterPage() {
               <p className="text-xs text-[#87968A]">{user?.full_name} • Dedicated Floor &amp; Cart Approval Portal</p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={handleLogout}>
-            <LogOut className="h-4 w-4" /> Sign Out
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setSoundEnabled((v) => !v)}
+              title={soundEnabled ? "Mute alert chime" : "Enable alert chime"}
+            >
+              {soundEnabled ? <Volume2 className="h-4 w-4 text-[#32845B]" /> : <VolumeX className="h-4 w-4 text-[#747A75]" />}
+              {soundEnabled ? "Sound On" : "Muted"}
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              <LogOut className="h-4 w-4" /> Sign Out
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -498,6 +554,20 @@ export default function WaiterPage() {
                     </Button>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {(detail.session || detail.table.status !== "AVAILABLE") && (
+              <div className="border-t border-[#E9E5DC] pt-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full text-[#C6534B] border-[#ECC6C3] hover:bg-[#FBEFEE]"
+                  loading={resetTable.isPending}
+                  onClick={() => resetTable.mutate(detail.table.id)}
+                >
+                  <RotateCcw className="h-4 w-4" /> Free &amp; Make Table Available
+                </Button>
               </div>
             )}
           </Card>

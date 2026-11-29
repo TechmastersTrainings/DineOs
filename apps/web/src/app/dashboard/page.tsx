@@ -66,6 +66,10 @@ export default function DashboardPage() {
         average_order_value: number;
         active_tables: number;
         total_tables: number;
+        total_collected: number;
+        total_bills: number;
+        payment_summary: Record<string, number>;
+        recent_bills: { id: string; invoice_number: string; total_amount: number; cgst_amount: number; sgst_amount: number; created_at: string }[];
         popular_dishes: { item_name: string; quantity: number }[];
         waiter_performance: { waiter_id: string; waiter_name: string; tables_served: number; orders_served: number; total_amount_made: number }[];
         reviews: { id: string; rating: number; comment: string | null }[];
@@ -359,13 +363,49 @@ export default function DashboardPage() {
 
           {section === "analytics" && (
             <div className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <Card><div className="text-xs text-[#747A75]">Total Collected</div><strong className="text-2xl tabular-nums text-[#32845B]">₹{(analyticsQuery.data?.total_collected ?? 0).toFixed(2)}</strong></Card>
+                <Card><div className="text-xs text-[#747A75]">Bills Settled</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_bills ?? 0}</strong></Card>
                 <Card><div className="text-xs text-[#747A75]">Total Sales</div><strong className="text-2xl tabular-nums">₹{(analyticsQuery.data?.total_sales ?? 0).toFixed(2)}</strong></Card>
                 <Card><div className="text-xs text-[#747A75]">Total Orders</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_orders ?? 0}</strong></Card>
-                <Card><div className="text-xs text-[#747A75]">Avg Order Value</div><strong className="text-2xl tabular-nums">₹{(analyticsQuery.data?.average_order_value ?? 0).toFixed(2)}</strong></Card>
                 <Card><div className="text-xs text-[#747A75]">Active Tables</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.active_tables ?? 0} / {analyticsQuery.data?.total_tables ?? 0}</strong></Card>
               </div>
               <div className="grid gap-6 lg:grid-cols-2">
+                <Card>
+                  <h2 className="mb-3 text-base font-semibold">Payment Collection (Waiter &amp; Counter)</h2>
+                  {!analyticsQuery.data?.payment_summary || !Object.keys(analyticsQuery.data.payment_summary).length ? (
+                    <EmptyState title="No payments yet" description="Collected UPI and Cash payments appear here automatically." />
+                  ) : (
+                    <ul className="divide-y divide-[#E9E5DC] text-sm">
+                      {Object.entries(analyticsQuery.data.payment_summary).map(([method, amount]) => (
+                        <li key={method} className="flex items-center justify-between py-2.5">
+                          <span className="font-medium">{method.replace("_", " ")}</span>
+                          <strong className="tabular-nums text-[#32845B]">₹{amount.toFixed(2)}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+                <Card>
+                  <h2 className="mb-3 text-base font-semibold">Recent Settled Bills</h2>
+                  {!analyticsQuery.data?.recent_bills?.length ? (
+                    <EmptyState title="No settled bills yet" description="Bills generated when waiters collect payment appear here." />
+                  ) : (
+                    <ul className="divide-y divide-[#E9E5DC] text-sm">
+                      {analyticsQuery.data.recent_bills.map((b) => (
+                        <li key={b.id} className="flex items-center justify-between py-2">
+                          <div>
+                            <div className="font-mono text-xs font-semibold">{b.invoice_number}</div>
+                            <div className="text-[11px] text-[#747A75]">
+                              GST ₹{(b.cgst_amount + b.sgst_amount).toFixed(2)} • {new Date(b.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            </div>
+                          </div>
+                          <strong className="tabular-nums">₹{b.total_amount.toFixed(2)}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
                 <Card>
                   <h2 className="mb-3 text-base font-semibold">Waiter Performance (Tables Served &amp; Revenue)</h2>
                   {!analyticsQuery.data?.waiter_performance?.length ? (

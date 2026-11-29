@@ -755,3 +755,33 @@ async def waiter_collect_payment_and_generate_bill(
         "payment_status": inv.payment_status,
         "line_items": inv.line_items_json,
     }
+
+
+@router.post("/tables/{table_id}/reset")
+async def waiter_reset_table(
+    table_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
+    db: AsyncSession = Depends(get_db),
+):
+    table, sess, _ = await _get_active_session_and_cart(db, ctx.restaurant_id, table_id)
+    closed_session_id = None
+    if sess:
+        closed_session_id = sess.id
+        sess.status = "CLOSED"
+        sess.closed_at = datetime.now(UTC)
+    table.status = "AVAILABLE"
+
+    await record_audit_log(
+        db,
+        restaurant_id=ctx.restaurant_id,
+        actor_user_id=ctx.user_id,
+        action="WAITER_TABLE_RESET",
+        resource_type="dining_table",
+        resource_id=str(table.id),
+        metadata={"table_number": table.table_number, "closed_session_id": str(closed_session_id) if closed_session_id else None},
+    )
+    await db.commit()
+    if closed_session_id:
+        await hub.broadcast_session(closed_session_id, "table.session.closed", {"reason": "reset"})
+    await hub.broadcast(ctx.restaurant_id, table.branch_id, "table.updated", {"table_id": str(table.id)})
+    return {"status": "reset", "table_id": str(table.id), "table_number": table.table_number}
