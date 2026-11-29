@@ -41,14 +41,38 @@ interface SharedCart {
   item_count: number;
   items: SharedCartItem[];
 }
+interface OrderItemSummary {
+  id: string;
+  item_name: string;
+  variant_name?: string | null;
+  modifiers?: string[];
+  quantity: number;
+  unit_price?: number;
+  line_total: number;
+  special_instructions?: string | null;
+}
 interface OrderSummary {
   id: string;
   order_number: string;
   round_number: number;
   status: string;
+  subtotal_amount?: number;
+  tax_amount?: number;
   total_amount: number;
-  items: { id: string; item_name: string; quantity: number; line_total: number }[];
+  notes?: string | null;
+  items: OrderItemSummary[];
 }
+const ORDER_STATUS_META: Record<
+  string,
+  { label: string; tone: "success" | "warning" | "error" | "info" | "neutral" }
+> = {
+  PENDING: { label: "Sent to Kitchen", tone: "info" },
+  ACCEPTED: { label: "Accepted", tone: "info" },
+  PREPARING: { label: "Preparing", tone: "warning" },
+  READY: { label: "Ready to Serve", tone: "success" },
+  SERVED: { label: "Served", tone: "success" },
+  CANCELLED: { label: "Cancelled", tone: "error" },
+};
 interface QRContext {
   restaurant: { id: string; name: string; wifi_ssid?: string; wifi_password?: string };
   branch: { id: string; name: string };
@@ -94,17 +118,36 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
         const parsed = JSON.parse(saved);
         setGuestToken(parsed.guest_token);
         setGuestName(parsed.guest_name);
+        return;
       } catch {
         localStorage.removeItem(`dineos_guest_${sessionId}`);
       }
     }
+    setGuestToken(null);
+    setGuestName("");
+    setJoinNameInput("");
+    setCartOpen(false);
   }, [sessionId]);
 
   useEffect(() => {
     if (!sessionId || !guestToken) return;
     const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws";
     const ws = new WebSocket(`${wsBase}/sessions/${sessionId}?guest_token=${encodeURIComponent(guestToken)}`);
-    ws.onmessage = () => queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg?.event === "table.session.closed") {
+          localStorage.removeItem(`dineos_guest_${sessionId}`);
+          setGuestToken(null);
+          setGuestName("");
+          setJoinNameInput("");
+          setCartOpen(false);
+        }
+      } catch {
+        // ignore non-JSON frames
+      }
+      queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
+    };
     return () => ws.close();
   }, [sessionId, guestToken, token, queryClient]);
 
@@ -278,22 +321,68 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
         )}
 
         {data.orders.length > 0 && (
-          <Card className="bg-[#EEF4F8] border-[#C7D9E6] p-3.5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold">Confirmed Order Rounds ({data.orders.length})</span>
-              <Badge tone="info">{data.orders[data.orders.length - 1].status}</Badge>
+          <Card className="border-[#C7D9E6] bg-white p-3.5">
+            <div className="mb-3 flex items-center justify-between border-b border-[#E9E5DC] pb-2">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wide text-[#202321]">
+                  Your Placed Orders ({data.orders.length})
+                </span>
+                <p className="text-[11px] text-[#747A75]">Sent to kitchen • Live status updates</p>
+              </div>
+              <div className="text-right">
+                <span className="block text-[10px] uppercase text-[#747A75]">Total Ordered</span>
+                <span className="text-sm font-bold tabular-nums text-[#202321]">
+                  ₹{data.orders.reduce((sum, o) => sum + o.total_amount, 0).toFixed(2)}
+                </span>
+              </div>
             </div>
-            <div className="space-y-1.5 text-xs">
-              {data.orders.map((o) => (
-                <div key={o.id} className="flex justify-between">
-                  <span className="font-mono">
-                    Round {String(o.round_number).padStart(2, "0")} ({o.order_number})
-                  </span>
-                  <span className="font-semibold">
-                    {o.status} • ₹{o.total_amount.toFixed(2)}
-                  </span>
-                </div>
-              ))}
+            <div className="space-y-3">
+              {data.orders.map((o) => {
+                const statusMeta = ORDER_STATUS_META[o.status] ?? { label: o.status, tone: "info" as const };
+                return (
+                  <div key={o.id} className="rounded-md border border-[#E9E5DC] bg-[#F8F6F1] p-2.5">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-[#202321]">
+                        Round {String(o.round_number).padStart(2, "0")} • {o.order_number}
+                      </span>
+                      <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                    </div>
+                    <ul className="space-y-1.5 border-t border-[#E9E5DC] pt-2 text-xs">
+                      {o.items.map((item) => (
+                        <li key={item.id} className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <span className="font-semibold text-[#202321]">
+                              {item.quantity}× {item.item_name}
+                            </span>
+                            {item.variant_name && (
+                              <span className="ml-1 text-[11px] text-[#747A75]">({item.variant_name})</span>
+                            )}
+                            {item.modifiers && item.modifiers.length > 0 && (
+                              <p className="text-[11px] text-[#747A75]">+ {item.modifiers.join(", ")}</p>
+                            )}
+                            {item.special_instructions && (
+                              <p className="text-[11px] italic text-[#87968A]">Note: {item.special_instructions}</p>
+                            )}
+                          </div>
+                          <span className="shrink-0 font-medium tabular-nums text-[#202321]">
+                            ₹{item.line_total.toFixed(2)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-2 flex items-center justify-between border-t border-[#E9E5DC] pt-1.5 text-[11px] text-[#747A75]">
+                      <span>
+                        {typeof o.subtotal_amount === "number" && typeof o.tax_amount === "number"
+                          ? `Subtotal ₹${o.subtotal_amount.toFixed(2)} + GST ₹${o.tax_amount.toFixed(2)}`
+                          : `${o.items.reduce((acc, it) => acc + it.quantity, 0)} items`}
+                      </span>
+                      <span className="font-bold tabular-nums text-[#202321]">
+                        ₹{o.total_amount.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </Card>
         )}
