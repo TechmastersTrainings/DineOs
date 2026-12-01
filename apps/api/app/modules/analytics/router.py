@@ -1,8 +1,9 @@
 import csv
+from datetime import UTC, datetime, timedelta
 import io
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,14 +20,23 @@ router = APIRouter(prefix="/analytics", tags=["Owner Analytics & Reports"])
 
 @router.get("/overview")
 async def get_owner_overview(
+    period: str = Query(default="all", pattern="^(today|7d|30d|all)$"),
     ctx: TenantContext = Depends(require_permissions("analytics:read")),
     db: AsyncSession = Depends(get_db),
 ):
-    orders = (
-        await db.execute(
-            select(Order).where(Order.restaurant_id == ctx.restaurant_id, Order.deleted_at.is_(None))
-        )
-    ).scalars().all()
+    now = datetime.now(UTC)
+    cutoff = None
+    if period == "today":
+        cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    elif period == "7d":
+        cutoff = now - timedelta(days=7)
+    elif period == "30d":
+        cutoff = now - timedelta(days=30)
+
+    order_stmt = select(Order).where(Order.restaurant_id == ctx.restaurant_id, Order.deleted_at.is_(None))
+    if cutoff:
+        order_stmt = order_stmt.where(Order.created_at >= cutoff)
+    orders = (await db.execute(order_stmt)).scalars().all()
 
     active_orders = [o for o in orders if o.status != "CANCELLED"]
     total_sales = sum((Decimal(o.total_amount) for o in active_orders), Decimal("0.00"))
@@ -42,33 +52,33 @@ async def get_owner_overview(
     ).scalars().all()
     active_tables = sum(1 for t in tables if t.status != "AVAILABLE")
 
-    payments = (
-        await db.execute(
-            select(Payment).where(Payment.restaurant_id == ctx.restaurant_id, Payment.status == "CAPTURED")
-        )
-    ).scalars().all()
+    pay_stmt = select(Payment).where(Payment.restaurant_id == ctx.restaurant_id, Payment.status == "CAPTURED")
+    if cutoff:
+        pay_stmt = pay_stmt.where(Payment.created_at >= cutoff)
+    payments = (await db.execute(pay_stmt)).scalars().all()
     payment_summary: dict[str, float] = {}
     total_collected = Decimal("0.00")
     for p in payments:
         payment_summary[p.method] = round(payment_summary.get(p.method, 0.0) + float(p.amount), 2)
         total_collected += Decimal(p.amount)
 
-    paid_invoices = (
-        await db.execute(
-            select(Invoice)
-            .where(Invoice.restaurant_id == ctx.restaurant_id, Invoice.payment_status == "PAID")
-            .order_by(Invoice.created_at.desc())
-            .limit(15)
-        )
-    ).scalars().all()
-    total_bills = (
-        await db.execute(
-            select(func.count(Invoice.id)).where(
-                Invoice.restaurant_id == ctx.restaurant_id,
-                Invoice.payment_status == "PAID",
-            )
-        )
-    ).scalar_one()
+    inv_stmt = (
+        select(Invoice)
+        .where(Invoice.restaurant_id == ctx.restaurant_id, Invoice.payment_status == "PAID")
+        .order_by(Invoice.created_at.desc())
+        .limit(15)
+    )
+    if cutoff:
+        inv_stmt = inv_stmt.where(Invoice.created_at >= cutoff)
+    paid_invoices = (await db.execute(inv_stmt)).scalars().all()
+
+    bill_count_stmt = select(func.count(Invoice.id)).where(
+        Invoice.restaurant_id == ctx.restaurant_id,
+        Invoice.payment_status == "PAID",
+    )
+    if cutoff:
+        bill_count_stmt = bill_count_stmt.where(Invoice.created_at >= cutoff)
+    total_bills = (await db.execute(bill_count_stmt)).scalar_one()
 
     popular_rows = (
         await db.execute(

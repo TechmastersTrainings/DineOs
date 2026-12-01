@@ -33,6 +33,7 @@ class Restaurant(Base, TimestampMixin):
     __tablename__ = "restaurants"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    restaurant_code: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     slug: Mapped[str] = mapped_column(String(160), unique=True, nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(32), default="TRIAL", nullable=False)  # TRIAL, ACTIVE, SUSPENDED
@@ -118,6 +119,10 @@ class Staff(Base, TimestampMixin):
     role_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False
     )
+    staff_code: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     branch_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 

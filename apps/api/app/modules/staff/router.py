@@ -11,6 +11,12 @@ from app.core.security import hash_password
 from app.models.foundation import Role, Staff, User
 from app.modules.audit.service import record_audit_log
 from app.modules.auth.rbac import ensure_default_roles
+from app.modules.governance.service import (
+    next_sequence_code,
+    record_account_history,
+    record_restaurant_activity,
+    staff_prefix_for_role,
+)
 
 router = APIRouter(prefix="/staff", tags=["Staff & RBAC"])
 
@@ -20,12 +26,12 @@ class StaffCreate(BaseModel):
     email: EmailStr
     phone: str | None = Field(default=None, max_length=32)
     password: str = Field(min_length=8, max_length=128)
-    role_name: str = Field(pattern="^(OWNER|MANAGER|WAITER|KITCHEN|CASHIER)$")
+    role_name: str = Field(pattern="^(OWNER|ADMIN|MANAGER|WAITER|KITCHEN|CASHIER|ACCOUNTANT)$")
     branch_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 class StaffUpdate(BaseModel):
-    role_name: str | None = Field(default=None, pattern="^(OWNER|MANAGER|WAITER|KITCHEN|CASHIER)$")
+    role_name: str | None = Field(default=None, pattern="^(OWNER|ADMIN|MANAGER|WAITER|KITCHEN|CASHIER|ACCOUNTANT)$")
     branch_ids: list[uuid.UUID] | None = None
     is_active: bool | None = None
 
@@ -46,6 +52,7 @@ async def list_staff(
     return [
         {
             "id": staff.id,
+            "staff_code": staff.staff_code,
             "user_id": user.id,
             "full_name": user.full_name,
             "email": user.email,
@@ -53,6 +60,8 @@ async def list_staff(
             "role": role.name,
             "branch_ids": staff.branch_ids,
             "is_active": staff.is_active,
+            "last_login_at": staff.last_login_at,
+            "created_at": staff.created_at,
         }
         for staff, user, role in rows
     ]
@@ -82,15 +91,36 @@ async def create_staff(
     db.add(user)
     await db.flush()
 
+    prefix = staff_prefix_for_role(role.name)
+    staff_code = await next_sequence_code(db, f"STAFF:{ctx.restaurant_id}:{prefix}", prefix, width=4)
     staff = Staff(
         restaurant_id=ctx.restaurant_id,
         user_id=user.id,
         role_id=role.id,
+        staff_code=staff_code,
+        created_by_user_id=ctx.user_id,
         branch_ids=[str(b) for b in payload.branch_ids],
     )
     db.add(staff)
     await db.flush()
 
+    await record_account_history(
+        db,
+        restaurant_id=ctx.restaurant_id,
+        staff_id=staff.id,
+        user_id=user.id,
+        actor_user_id=ctx.user_id,
+        event_type="CREATED",
+        new_value={"staff_code": staff_code, "role": role.name, "is_active": True},
+    )
+    await record_restaurant_activity(
+        db,
+        restaurant_id=ctx.restaurant_id,
+        category="STAFF",
+        description=f"Staff account {staff_code} ({user.full_name} — {role.name}) created.",
+        actor_account_ref=staff_code,
+        related_ref=str(staff.id),
+    )
     await record_audit_log(
         db,
         restaurant_id=ctx.restaurant_id,
@@ -98,11 +128,12 @@ async def create_staff(
         action="STAFF_CREATED",
         resource_type="staff",
         resource_id=str(staff.id),
-        metadata={"role": role.name},
+        metadata={"role": role.name, "staff_code": staff_code},
     )
     await db.commit()
     return {
         "id": staff.id,
+        "staff_code": staff.staff_code,
         "user_id": user.id,
         "full_name": user.full_name,
         "email": user.email,
@@ -131,6 +162,7 @@ async def update_staff(
     if not staff:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Staff member not found")
 
+    prev_state = {"is_active": staff.is_active, "role_id": str(staff.role_id)}
     if payload.role_name is not None:
         role_map = await ensure_default_roles(db)
         staff.role_id = role_map[payload.role_name].id
@@ -139,6 +171,32 @@ async def update_staff(
     if payload.is_active is not None:
         staff.is_active = payload.is_active
 
+    event_type = "STATUS_CHANGED"
+    if payload.is_active is False:
+        event_type = "SUSPENDED"
+    elif payload.is_active is True:
+        event_type = "REACTIVATED"
+    elif payload.role_name is not None:
+        event_type = "ROLE_CHANGED"
+
+    await record_account_history(
+        db,
+        restaurant_id=ctx.restaurant_id,
+        staff_id=staff.id,
+        user_id=staff.user_id,
+        actor_user_id=ctx.user_id,
+        event_type=event_type,
+        previous_value=prev_state,
+        new_value={"is_active": staff.is_active, "role": payload.role_name},
+    )
+    await record_restaurant_activity(
+        db,
+        restaurant_id=ctx.restaurant_id,
+        category="STAFF",
+        description=f"Staff account {staff.staff_code or staff.id} updated ({event_type}).",
+        actor_account_ref=staff.staff_code,
+        related_ref=str(staff.id),
+    )
     await record_audit_log(
         db,
         restaurant_id=ctx.restaurant_id,
@@ -148,4 +206,4 @@ async def update_staff(
         resource_id=str(staff.id),
     )
     await db.commit()
-    return {"id": staff.id, "is_active": staff.is_active}
+    return {"id": staff.id, "staff_code": staff.staff_code, "is_active": staff.is_active}

@@ -4,14 +4,17 @@ import secrets
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db, set_tenant_rls_context
+from app.models.billing import Invoice, Payment
 from app.models.collaborative import CartItem, CartItemEvent, SharedCart, TableSessionGuest
 from app.models.foundation import Branch, Restaurant
+from app.modules.billing.pdf import render_invoice_pdf
 from app.models.operations import KitchenTicket, ServiceRequest
 from app.models.platform import Review
 from app.models.ordering import (
@@ -254,7 +257,10 @@ async def get_qr_portal_context(token: str, db: AsyncSession = Depends(get_db)):
         "branch": {"id": branch.id, "name": branch.name},
         "table": {"id": table.id, "table_number": table.table_number, "zone": table.zone},
         "session": {"id": session.id, "status": session.status},
-        "guests": [{"id": g.id, "guest_name": g.guest_name, "is_host": g.is_host} for g in guests],
+        "guests": [
+            {"id": g.id, "guest_name": g.guest_name, "whatsapp_number": g.whatsapp_number, "is_host": g.is_host}
+            for g in guests
+        ],
         "shared_cart": _serialize_shared_cart(cart),
         "categories": [{"id": c.id, "name": c.name} for c in categories],
         "menu_items": [
@@ -278,6 +284,7 @@ async def get_qr_portal_context(token: str, db: AsyncSession = Depends(get_db)):
 
 class JoinSessionRequest(BaseModel):
     guest_name: str | None = Field(default=None, max_length=120)
+    whatsapp_number: str | None = Field(default=None, max_length=32)
 
 
 class CartItemUpdateRequest(BaseModel):
@@ -298,10 +305,13 @@ async def join_table_session(
         )
     ).scalar_one()
     clean_name = (payload.guest_name or "").strip() or f"Guest {int(existing_count) + 1}"
+    digits = "".join(ch for ch in (payload.whatsapp_number or "") if ch.isdigit())
+    clean_whatsapp = digits if digits else None
     guest = TableSessionGuest(
         restaurant_id=restaurant.id,
         table_session_id=session.id,
         guest_name=clean_name,
+        whatsapp_number=clean_whatsapp,
         guest_token=f"gst_{secrets.token_urlsafe(24)}",
         is_host=(int(existing_count) == 0),
     )
@@ -317,6 +327,7 @@ async def join_table_session(
     return {
         "guest_id": guest.id,
         "guest_name": guest.guest_name,
+        "whatsapp_number": guest.whatsapp_number,
         "guest_token": guest.guest_token,
         "session_id": session.id,
     }
@@ -692,3 +703,58 @@ async def submit_customer_review(
     db.add(rv)
     await db.commit()
     return {"id": rv.id, "rating": rv.rating, "comment": rv.comment}
+
+
+@router.get("/invoices/{invoice_id}/pdf")
+async def download_invoice_pdf(invoice_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id))).scalar_one_or_none()
+    if not inv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    restaurant = (await db.execute(select(Restaurant).where(Restaurant.id == inv.restaurant_id))).scalar_one()
+    branch = (await db.execute(select(Branch).where(Branch.id == inv.branch_id))).scalar_one_or_none()
+    sess = (await db.execute(select(TableSession).where(TableSession.id == inv.table_session_id))).scalar_one_or_none()
+    table = (
+        (await db.execute(select(DiningTable).where(DiningTable.id == sess.table_id))).scalar_one_or_none()
+        if sess
+        else None
+    )
+    guest_rows = (
+        (
+            await db.execute(
+                select(TableSessionGuest)
+                .where(TableSessionGuest.table_session_id == inv.table_session_id)
+                .order_by(TableSessionGuest.joined_at.asc())
+            )
+        ).scalars().all()
+    )
+    primary_guest = next((g for g in guest_rows if g.whatsapp_number), guest_rows[0] if guest_rows else None)
+    payment = (
+        await db.execute(
+            select(Payment)
+            .where(Payment.invoice_id == inv.id, Payment.status == "CAPTURED")
+            .order_by(Payment.created_at.desc())
+        )
+    ).scalars().first()
+
+    pdf_bytes = render_invoice_pdf(
+        hotel_name=restaurant.name,
+        branch_name=branch.name if branch else None,
+        gstin=restaurant.gstin,
+        invoice_number=inv.invoice_number,
+        table_number=table.table_number if table else "-",
+        payment_method=payment.method if payment else inv.payment_status,
+        customer_name=primary_guest.guest_name if primary_guest else None,
+        customer_whatsapp=primary_guest.whatsapp_number if primary_guest else None,
+        created_at=inv.created_at,
+        line_items=inv.line_items_json or [],
+        subtotal_amount=float(inv.subtotal_amount),
+        cgst_amount=float(inv.cgst_amount),
+        sgst_amount=float(inv.sgst_amount),
+        total_amount=float(inv.total_amount),
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{restaurant.name.replace(" ", "_")}-{inv.invoice_number}.pdf"'},
+    )

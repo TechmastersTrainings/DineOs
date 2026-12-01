@@ -285,7 +285,10 @@ async def get_table_detail(
         "branch_name": branch.name,
         "table": {"id": table.id, "table_number": table.table_number, "zone": table.zone, "status": table.status},
         "session": {"id": sess.id, "status": sess.status} if sess else None,
-        "guests": [{"id": g.id, "guest_name": g.guest_name, "is_host": g.is_host} for g in guests],
+        "guests": [
+            {"id": g.id, "guest_name": g.guest_name, "whatsapp_number": g.whatsapp_number, "is_host": g.is_host}
+            for g in guests
+        ],
         "shared_cart": _serialize_cart(cart),
         "orders": [
             {
@@ -742,10 +745,25 @@ async def waiter_collect_payment_and_generate_bill(
     await hub.broadcast_session(sess.id, "table.session.closed", {"invoice_number": inv.invoice_number})
     await hub.broadcast(ctx.restaurant_id, table.branch_id, "payment.completed", {"invoice_number": inv.invoice_number})
 
+    restaurant = (await db.execute(select(Restaurant).where(Restaurant.id == ctx.restaurant_id))).scalar_one()
+    branch = (await db.execute(select(Branch).where(Branch.id == table.branch_id))).scalar_one_or_none()
+    guest_rows = (
+        await db.execute(
+            select(TableSessionGuest)
+            .where(TableSessionGuest.table_session_id == sess.id)
+            .order_by(TableSessionGuest.joined_at.asc())
+        )
+    ).scalars().all()
+    primary_guest = next((g for g in guest_rows if g.whatsapp_number), guest_rows[0] if guest_rows else None)
+
     return {
         "invoice_id": inv.id,
         "invoice_number": inv.invoice_number,
+        "restaurant_name": restaurant.name,
+        "branch_name": branch.name if branch else None,
         "table_number": table.table_number,
+        "customer_name": primary_guest.guest_name if primary_guest else None,
+        "customer_whatsapp": primary_guest.whatsapp_number if primary_guest else None,
         "method": payload.method,
         "subtotal_amount": float(inv.subtotal_amount),
         "cgst_amount": float(inv.cgst_amount),

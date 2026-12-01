@@ -19,6 +19,7 @@ from app.core.security import (
 from app.models.foundation import Branch, Permission, RefreshToken, Restaurant, Role, Staff, User
 from app.modules.audit.service import record_audit_log
 from app.modules.auth.rbac import ensure_default_roles
+from app.modules.governance.service import next_sequence_code, record_account_history, record_restaurant_activity
 from app.modules.auth.schemas import LoginRequest, OnboardingRequest, TokenResponse
 
 router = APIRouter(prefix="/auth", tags=["Auth & Onboarding"])
@@ -116,7 +117,9 @@ async def onboard_restaurant(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
 
     role_map = await ensure_default_roles(db)
+    restaurant_code = await next_sequence_code(db, "RESTAURANT", "DINE-REST", width=6)
     restaurant = Restaurant(
+        restaurant_code=restaurant_code,
         name=payload.restaurant_name.strip(),
         slug=_slugify(payload.restaurant_name),
         status="TRIAL",
@@ -147,13 +150,35 @@ async def onboard_restaurant(
     await db.flush()
 
     owner_role = role_map["OWNER"]
-    db.add(
-        Staff(
-            restaurant_id=restaurant.id,
-            user_id=user.id,
-            role_id=owner_role.id,
-            branch_ids=[str(branch.id)],
-        )
+    owner_code = await next_sequence_code(db, f"STAFF:{restaurant.id}:OWN", "OWN", width=4)
+    owner_staff = Staff(
+        restaurant_id=restaurant.id,
+        user_id=user.id,
+        role_id=owner_role.id,
+        staff_code=owner_code,
+        created_by_user_id=user.id,
+        last_login_at=datetime.now(UTC),
+        last_active_at=datetime.now(UTC),
+        branch_ids=[str(branch.id)],
+    )
+    db.add(owner_staff)
+    await db.flush()
+    await record_account_history(
+        db,
+        restaurant_id=restaurant.id,
+        staff_id=owner_staff.id,
+        user_id=user.id,
+        actor_user_id=user.id,
+        event_type="CREATED",
+        new_value={"staff_code": owner_code, "role": "OWNER"},
+    )
+    await record_restaurant_activity(
+        db,
+        restaurant_id=restaurant.id,
+        category="REGISTRATION",
+        description=f"Restaurant {restaurant.name} ({restaurant_code}) registered and owner {owner_code} created.",
+        actor_account_ref=owner_code,
+        related_ref=restaurant_code,
     )
     await record_audit_log(
         db,
@@ -191,6 +216,16 @@ async def login(payload: LoginRequest, response: Response, db: AsyncSession = De
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
     role_name, restaurant_id, branch_ids, perms = await _load_user_membership(db, user)
+    if restaurant_id:
+        staff_rec = (
+            await db.execute(
+                select(Staff).where(Staff.user_id == user.id, Staff.restaurant_id == restaurant_id)
+            )
+        ).scalar_one_or_none()
+        if staff_rec:
+            now = datetime.now(UTC)
+            staff_rec.last_login_at = now
+            staff_rec.last_active_at = now
     if payload.portal:
         allowed_by_portal = {
             "ADMIN": {"OWNER", "MANAGER", "SUPER_ADMIN"},

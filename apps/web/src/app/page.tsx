@@ -53,9 +53,11 @@ export default function HomePage() {
 
       <main className="flex-1">
         {/* 1. Hero & Positioning */}
-        <section className="mx-auto max-w-6xl px-6 pb-16 pt-16 sm:pt-20">
-          <div className="mx-auto max-w-3xl text-center">
-            <span className="inline-flex items-center gap-2 rounded border border-[#E9E5DC] bg-white px-3 py-1 text-xs font-semibold text-[#566B52]">
+        <section className="relative overflow-hidden mx-auto max-w-6xl px-6 pb-16 pt-16 sm:pt-20">
+          <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-[radial-gradient(ellipse_at_top,rgba(199,110,74,0.12),transparent_65%)]" />
+          <div className="mx-auto max-w-3xl text-center animate-fade-up">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#E9E5DC] bg-white px-3.5 py-1 text-xs font-semibold text-[#566B52] shadow-xs">
+              <span className="h-2 w-2 rounded-full bg-[#32845B] animate-pulse" />
               The Operating System for Restaurants
             </span>
             <h1 className="mt-5 font-serif text-4xl font-semibold tracking-tight text-[#202321] sm:text-6xl sm:leading-[1.08]">
@@ -63,18 +65,18 @@ export default function HomePage() {
             </h1>
             <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-[#747A75] sm:text-lg">
               DineOS connects collaborative QR table ordering, waiter cart approval, real-time kitchen displays,
-              GST billing with Razorpay, and multi-branch owner analytics in one isolated SaaS platform.
+              GST billing with Direct UPI &amp; Cash, and multi-branch owner analytics in one isolated SaaS platform.
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link
                 href="/get-started"
-                className="inline-flex items-center gap-2 rounded-md bg-[#C76E4A] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#B45D3A]"
+                className="inline-flex items-center gap-2 rounded-md bg-[#C76E4A] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#B45D3A] hover:shadow-md active:scale-[0.98]"
               >
                 Onboard Your Restaurant <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 href="/login"
-                className="inline-flex items-center gap-2 rounded-md border border-[#E9E5DC] bg-white px-6 py-3 text-sm font-semibold text-[#202321] transition-colors hover:bg-[#E9E5DC]/50"
+                className="inline-flex items-center gap-2 rounded-md border border-[#E9E5DC] bg-white px-6 py-3 text-sm font-semibold text-[#202321] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#E9E5DC]/50 active:scale-[0.98]"
               >
                 Staff &amp; Owner Sign In
               </Link>
@@ -96,7 +98,7 @@ export default function HomePage() {
             </div>
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
               {workflow.map((w) => (
-                <div key={w.step} className="rounded-lg border border-[#E9E5DC] bg-[#F8F6F1] p-4">
+                <div key={w.step} className="rounded-xl border border-[#E9E5DC] bg-[#F8F6F1] p-4 transition-all duration-200 hover:-translate-y-1 hover:border-[#C76E4A]/50 hover:bg-white hover:shadow-md">
                   <div className="font-mono text-xs font-bold text-[#C76E4A]">{w.step}</div>
                   <h3 className="mt-2 text-sm font-bold">{w.title}</h3>
                   <p className="mt-1 text-xs leading-relaxed text-[#747A75]">{w.desc}</p>
@@ -159,9 +161,8 @@ export default function HomePage() {
               {plans.map((p) => (
                 <div
                   key={p.name}
-                  className={`flex flex-col justify-between rounded-lg border p-6 ${
-                    p.featured ? "border-[#C76E4A] bg-[#F8F6F1]" : "border-[#E9E5DC] bg-white"
-                  }`}
+                  className={`flex flex-col justify-between rounded-lg border p-6 ${p.featured ? "border-[#C76E4A] bg-[#F8F6F1]" : "border-[#E9E5DC] bg-white"
+                    }`}
                 >
                   <div>
                     <div className="flex items-center justify-between">
@@ -185,11 +186,10 @@ export default function HomePage() {
                   </div>
                   <Link
                     href="/get-started"
-                    className={`mt-6 block rounded-md px-4 py-2.5 text-center text-sm font-semibold ${
-                      p.featured
+                    className={`mt-6 block rounded-md px-4 py-2.5 text-center text-sm font-semibold ${p.featured
                         ? "bg-[#C76E4A] text-white hover:bg-[#B45D3A]"
                         : "bg-[#202321] text-white hover:bg-[#323633]"
-                    }`}
+                      }`}
                   >
                     Get Started
                   </Link>

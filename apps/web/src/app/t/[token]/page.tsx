@@ -2,7 +2,7 @@
 
 import { use, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Minus, Plus, Search, ShoppingBag, Trash2, Users, UtensilsCrossed, Wifi, X } from "lucide-react";
+import { Check, Minus, Plus, Search, ShoppingBag, Star, Trash2, Users, UtensilsCrossed, Wifi, X } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
 
@@ -101,8 +101,14 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [guestName, setGuestName] = useState<string>("");
   const [joinNameInput, setJoinNameInput] = useState("");
+  const [joinWhatsappInput, setJoinWhatsappInput] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [dietaryFilter, setDietaryFilter] = useState<"ALL" | "VEG" | "NON_VEG">("ALL");
   const [search, setSearch] = useState("");
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [rating, setRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const [customizing, setCustomizing] = useState<MenuItem | null>(null);
   const [selectedVariant, setSelectedVariant] = useState<string | undefined>();
   const [selectedMods, setSelectedMods] = useState<string[]>([]);
@@ -161,10 +167,10 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
   }, [sessionId, guestToken, token, queryClient]);
 
   const joinSession = useMutation({
-    mutationFn: (name?: string) =>
-      apiFetch<{ guest_token: string; guest_name: string }>(`/public/qr/${token}/join`, {
+    mutationFn: ({ name, whatsapp }: { name?: string; whatsapp?: string }) =>
+      apiFetch<{ guest_token: string; guest_name: string; whatsapp_number?: string | null }>(`/public/qr/${token}/join`, {
         method: "POST",
-        body: JSON.stringify({ guest_name: name || null }),
+        body: JSON.stringify({ guest_name: name || null, whatsapp_number: whatsapp || null }),
       }),
     onSuccess: (res) => {
       if (sessionId) {
@@ -224,17 +230,34 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
     },
   });
 
+  const submitReview = useMutation({
+    mutationFn: () =>
+      apiFetch(`/public/qr/${token}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({ rating, comment: reviewComment.trim() || null }),
+      }),
+    onSuccess: () => {
+      setReviewSubmitted(true);
+      setReviewOpen(false);
+      setNotice("Thank you for your feedback! Your review was sent to the restaurant.");
+    },
+  });
+
   const filteredItems = useMemo(() => {
     if (!qrQuery.data) return [];
     return qrQuery.data.menu_items.filter((item) => {
       const matchesCat = selectedCategory === "ALL" || item.category_id === selectedCategory;
+      const matchesDiet =
+        dietaryFilter === "ALL" ||
+        (dietaryFilter === "VEG" && item.dietary_tag !== "NON_VEG") ||
+        (dietaryFilter === "NON_VEG" && item.dietary_tag === "NON_VEG");
       const matchesSearch =
         !search.trim() ||
         item.name.toLowerCase().includes(search.toLowerCase()) ||
         (item.description || "").toLowerCase().includes(search.toLowerCase());
-      return matchesCat && matchesSearch;
+      return matchesCat && matchesDiet && matchesSearch;
     });
-  }, [qrQuery.data, selectedCategory, search]);
+  }, [qrQuery.data, selectedCategory, dietaryFilter, search]);
 
   if (qrQuery.isLoading) {
     return (
@@ -265,7 +288,12 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
       <header className="sticky top-0 z-20 border-b border-[#323633] bg-[#202321] px-4 py-3.5 text-white">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-2">
           <div>
-            <h1 className="font-serif text-lg font-semibold leading-tight text-white">{data.restaurant.name}</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="font-serif text-lg font-semibold leading-tight text-white">{data.restaurant.name}</h1>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#32845B]/20 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#34D399] animate-pulse" /> Live
+              </span>
+            </div>
             <p className="text-xs text-[#E9E5DC]/80">
               {data.branch.name} • Table {data.table.table_number} {guestName ? `• ${guestName}` : ""}
             </p>
@@ -338,11 +366,21 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
                 </span>
                 <p className="text-[11px] text-[#747A75]">Sent to kitchen • Live status updates</p>
               </div>
-              <div className="text-right">
-                <span className="block text-[10px] uppercase text-[#747A75]">Total Ordered</span>
-                <span className="text-sm font-bold tabular-nums text-[#202321]">
-                  ₹{data.orders.reduce((sum, o) => sum + o.total_amount, 0).toFixed(2)}
-                </span>
+              <div className="flex items-center gap-3">
+                {!reviewSubmitted && (
+                  <button
+                    onClick={() => setReviewOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#F0DCB5] bg-[#FDF6E9] px-2.5 py-1 text-[11px] font-semibold text-[#9E6E20] hover:bg-[#FCEFD9]"
+                  >
+                    <Star className="h-3 w-3 fill-[#D49A42] text-[#D49A42]" /> Rate Meal
+                  </button>
+                )}
+                <div className="text-right">
+                  <span className="block text-[10px] uppercase text-[#747A75]">Total Ordered</span>
+                  <span className="text-sm font-bold tabular-nums text-[#202321]">
+                    ₹{data.orders.reduce((sum, o) => sum + o.total_amount, 0).toFixed(2)}
+                  </span>
+                </div>
               </div>
             </div>
             <div className="space-y-3">
@@ -361,10 +399,25 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
                         {ORDER_PROGRESS_STEPS.map((step, idx) => {
                           const activeIdx = ORDER_PROGRESS_STEPS.indexOf(o.status as (typeof ORDER_PROGRESS_STEPS)[number]);
                           const reached = activeIdx >= idx;
+                          const isCurrent = activeIdx === idx && o.status !== "SERVED";
                           return (
                             <div key={step} className="text-center">
-                              <div className={`h-1.5 rounded-full ${reached ? "bg-[#32845B]" : "bg-[#E9E5DC]"}`} />
-                              <span className={`mt-1 block text-[10px] ${reached ? "font-semibold text-[#202321]" : "text-[#87968A]"}`}>
+                              <div
+                                className={`h-1.5 rounded-full transition-all duration-500 ${isCurrent
+                                  ? "bg-[#C76E4A] animate-pulse"
+                                  : reached
+                                    ? "bg-[#32845B]"
+                                    : "bg-[#E9E5DC]"
+                                  }`}
+                              />
+                              <span
+                                className={`mt-1 block text-[10px] ${isCurrent
+                                  ? "font-bold text-[#C76E4A]"
+                                  : reached
+                                    ? "font-semibold text-[#202321]"
+                                    : "text-[#87968A]"
+                                  }`}
+                              >
                                 {ORDER_PROGRESS_LABELS[step]}
                               </span>
                             </div>
@@ -412,22 +465,39 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
           </Card>
         )}
 
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#747A75]" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search dishes..."
-            className="h-9 w-full rounded-md border border-[#D5CFC4] bg-white pl-9 pr-3 text-sm focus:border-[#566B52] focus:outline-none"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#747A75]" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search dishes..."
+              className="h-9 w-full rounded-md border border-[#D5CFC4] bg-white pl-9 pr-3 text-sm focus:border-[#566B52] focus:outline-none"
+            />
+          </div>
+          <div className="flex shrink-0 rounded-md border border-[#D5CFC4] bg-white p-0.5 text-xs font-semibold">
+            {(["ALL", "VEG", "NON_VEG"] as const).map((df) => (
+              <button
+                key={df}
+                onClick={() => setDietaryFilter(df)}
+                className={`rounded px-2 py-1 ${dietaryFilter === df
+                  ? df === "NON_VEG"
+                    ? "bg-[#C6534B] text-white"
+                    : "bg-[#32845B] text-white"
+                  : "text-[#747A75]"
+                  }`}
+              >
+                {df === "ALL" ? "All" : df === "VEG" ? "Veg" : "Non-Veg"}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex gap-2 overflow-x-auto pb-1">
           <button
             onClick={() => setSelectedCategory("ALL")}
-            className={`shrink-0 rounded px-3 py-1.5 text-xs font-semibold ${
-              selectedCategory === "ALL" ? "bg-[#202321] text-white" : "bg-[#E9E5DC] text-[#202321]"
-            }`}
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-95 ${selectedCategory === "ALL" ? "bg-[#202321] text-white shadow-xs" : "bg-[#E9E5DC] text-[#202321] hover:bg-[#DCD6CA]"
+              }`}
           >
             All
           </button>
@@ -435,9 +505,8 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
             <button
               key={cat.id}
               onClick={() => setSelectedCategory(cat.id)}
-              className={`shrink-0 rounded px-3 py-1.5 text-xs font-semibold ${
-                selectedCategory === cat.id ? "bg-[#202321] text-white" : "bg-[#E9E5DC] text-[#202321]"
-              }`}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-95 ${selectedCategory === cat.id ? "bg-[#202321] text-white shadow-xs" : "bg-[#E9E5DC] text-[#202321] hover:bg-[#DCD6CA]"
+                }`}
             >
               {cat.name}
             </button>
@@ -447,18 +516,17 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
         {filteredItems.length === 0 ? (
           <EmptyState title="No dishes match" description="Try clearing your search or selecting another category." />
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3 animate-fade-up">
             {filteredItems.map((item) => (
-              <Card key={item.id} className="p-3.5">
+              <Card key={item.id} className="p-3.5 hover:border-[#C76E4A]/40 hover:shadow-md">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
                       <span
-                        className={`inline-block h-2.5 w-2.5 rounded-sm border ${
-                          item.dietary_tag === "NON_VEG"
-                            ? "border-[#C6534B] bg-[#C6534B]"
-                            : "border-[#32845B] bg-[#32845B]"
-                        }`}
+                        className={`inline-block h-2.5 w-2.5 rounded-sm border ${item.dietary_tag === "NON_VEG"
+                          ? "border-[#C6534B] bg-[#C6534B]"
+                          : "border-[#32845B] bg-[#32845B]"
+                          }`}
                       />
                       <span className="font-semibold">{item.name}</span>
                       {item.is_bestseller && <Badge tone="success">Bestseller</Badge>}
@@ -491,7 +559,7 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
       </main>
 
       {cart.item_count > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#323633] bg-[#202321] px-4 py-3 text-white">
+        <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#323633] bg-[#202321]/95 backdrop-blur-md px-4 py-3 text-white shadow-lg animate-slide-up">
           <div className="mx-auto flex max-w-lg items-center justify-between">
             <div>
               <div className="text-xs text-[#E9E5DC]">Shared Table Cart • {cart.item_count} items</div>
@@ -505,8 +573,8 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
       )}
 
       {!guestToken && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <Card className="w-full max-w-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
+          <Card className="w-full max-w-sm animate-pop-in">
             <h2 className="text-base font-bold">Welcome to {data.restaurant.name}</h2>
             <p className="mt-1 text-xs text-[#747A75]">
               Join Table {data.table.table_number} to add dishes to your shared table cart.
@@ -514,14 +582,29 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
             <input
               value={joinNameInput}
               onChange={(e) => setJoinNameInput(e.target.value)}
-              placeholder="Your name (optional, e.g. Rahul)"
+              placeholder="Your name (e.g. Rahul)"
               className="mt-3 h-10 w-full rounded-md border border-[#D5CFC4] px-3 text-sm"
             />
+            <input
+              type="tel"
+              value={joinWhatsappInput}
+              onChange={(e) => setJoinWhatsappInput(e.target.value)}
+              placeholder="WhatsApp number (for PDF bill, e.g. 9876543210)"
+              className="mt-2.5 h-10 w-full rounded-md border border-[#D5CFC4] px-3 text-sm"
+            />
             <div className="mt-4 flex gap-2">
-              <Button className="flex-1" loading={joinSession.isPending} onClick={() => joinSession.mutate(joinNameInput)}>
-                Join Table
+              <Button
+                className="flex-1"
+                loading={joinSession.isPending}
+                onClick={() => joinSession.mutate({ name: joinNameInput, whatsapp: joinWhatsappInput })}
+              >
+                Start Ordering
               </Button>
-              <Button variant="outline" loading={joinSession.isPending} onClick={() => joinSession.mutate("")}>
+              <Button
+                variant="outline"
+                loading={joinSession.isPending}
+                onClick={() => joinSession.mutate({ name: "", whatsapp: joinWhatsappInput })}
+              >
                 Guest
               </Button>
             </div>
@@ -530,8 +613,8 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
       )}
 
       {customizing && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-          <Card className="w-full max-w-md rounded-t-xl sm:rounded-lg">
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 backdrop-blur-[2px] p-0 sm:items-center sm:p-4">
+          <Card className="w-full max-w-md rounded-t-xl sm:rounded-xl animate-pop-in">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base font-semibold">{customizing.name}</h2>
               <button onClick={() => setCustomizing(null)}><X className="h-5 w-5" /></button>
@@ -636,6 +719,40 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
                 <span>Total</span><span>₹{cart.total_amount.toFixed(2)}</span>
               </div>
             </div>
+          </Card>
+        </div>
+      )}
+
+      {reviewOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
+          <Card className="w-full max-w-sm animate-pop-in">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-bold">Rate Your Meal</h2>
+              <button onClick={() => setReviewOpen(false)}><X className="h-5 w-5" /></button>
+            </div>
+            <p className="text-xs text-[#747A75]">How was the food and service at {data.restaurant.name}?</p>
+            <div className="my-4 flex justify-center gap-2">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setRating(star)}
+                  className="rounded-md p-1 transition-transform active:scale-90"
+                >
+                  <Star className={`h-7 w-7 ${star <= rating ? "fill-[#D49A42] text-[#D49A42]" : "text-[#D5CFC4]"}`} />
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={reviewComment}
+              onChange={(e) => setReviewComment(e.target.value)}
+              placeholder="Share a quick comment (optional)..."
+              rows={3}
+              className="w-full rounded-md border border-[#D5CFC4] p-2.5 text-sm"
+            />
+            <Button className="mt-3 w-full" loading={submitReview.isPending} onClick={() => submitReview.mutate()}>
+              Submit Feedback
+            </Button>
           </Card>
         </div>
       )}

@@ -9,6 +9,7 @@ import {
   Building2,
   Download,
   ExternalLink,
+  LifeBuoy,
   LogOut,
   Plus,
   QrCode,
@@ -23,7 +24,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 
 interface Branch { id: string; name: string; code: string; city: string | null; is_active: boolean; }
-interface StaffMember { id: string; full_name: string; email: string; role: string; is_active: boolean; }
+interface StaffMember { id: string; staff_code?: string | null; full_name: string; email: string; role: string; is_active: boolean; }
 interface DiningTable { id: string; branch_id: string; table_number: string; zone: string | null; capacity: number; status: string; qr_token: string | null; }
 interface Category { id: string; name: string; }
 interface MenuItem { id: string; category_id: string; name: string; base_price: number; is_available: boolean; }
@@ -34,7 +35,11 @@ export default function DashboardPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, accessToken, clearSession } = useAuthStore();
-  const [section, setSection] = useState<"tables" | "staff" | "branches" | "menu" | "analytics">("tables");
+  const [section, setSection] = useState<"tables" | "staff" | "branches" | "menu" | "analytics" | "support">("tables");
+  const [supportSubject, setSupportSubject] = useState("");
+  const [supportMessage, setSupportMessage] = useState("");
+  const [supportPriority, setSupportPriority] = useState("MEDIUM");
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<"today" | "7d" | "30d" | "all">("all");
   const [qrModalTable, setQrModalTable] = useState<DiningTable | null>(null);
   const [qrSvgMarkup, setQrSvgMarkup] = useState<string | null>(null);
 
@@ -52,13 +57,23 @@ export default function DashboardPage() {
   const [itemCatId, setItemCatId] = useState("");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
+  const currentRestQuery = useQuery({
+    queryKey: ["current-restaurant"],
+    queryFn: () => apiFetch<{ id: string; restaurant_code: string | null; name: string; status: string }>("/restaurants/current"),
+    enabled: Boolean(user),
+  });
+  const supportTicketsQuery = useQuery({
+    queryKey: ["my-support-tickets"],
+    queryFn: () => apiFetch<{ id: string; ticket_code: string; subject: string; priority: string; status: string; created_at: string }[]>("/restaurants/support-tickets"),
+    enabled: Boolean(user && section === "support"),
+  });
   const branchesQuery = useQuery({ queryKey: ["branches"], queryFn: () => apiFetch<Branch[]>("/restaurants/branches"), enabled: Boolean(user) });
   const staffQuery = useQuery({ queryKey: ["staff"], queryFn: () => apiFetch<StaffMember[]>("/staff"), enabled: Boolean(user) });
   const tablesQuery = useQuery({ queryKey: ["tables"], queryFn: () => apiFetch<DiningTable[]>("/tables"), enabled: Boolean(user) });
   const catsQuery = useQuery({ queryKey: ["menu-cats"], queryFn: () => apiFetch<Category[]>("/menu/categories"), enabled: Boolean(user) });
   const itemsQuery = useQuery({ queryKey: ["menu-items"], queryFn: () => apiFetch<MenuItem[]>("/menu/items"), enabled: Boolean(user) });
   const analyticsQuery = useQuery({
-    queryKey: ["owner-analytics"],
+    queryKey: ["owner-analytics", analyticsPeriod],
     queryFn: () =>
       apiFetch<{
         total_sales: number;
@@ -73,7 +88,7 @@ export default function DashboardPage() {
         popular_dishes: { item_name: string; quantity: number }[];
         waiter_performance: { waiter_id: string; waiter_name: string; tables_served: number; orders_served: number; total_amount_made: number }[];
         reviews: { id: string; rating: number; comment: string | null }[];
-      }>("/analytics/overview"),
+      }>(`/analytics/overview?period=${analyticsPeriod}`),
     enabled: Boolean(user && section === "analytics"),
   });
 
@@ -140,6 +155,21 @@ export default function DashboardPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["menu-items"] }),
   });
 
+  const createSupportTicket = useMutation({
+    mutationFn: () =>
+      apiFetch("/restaurants/support-tickets", {
+        method: "POST",
+        body: JSON.stringify({ subject: supportSubject, priority: supportPriority, message: supportMessage }),
+      }),
+    onSuccess: () => {
+      setSupportSubject("");
+      setSupportMessage("");
+      setFeedback({ type: "success", message: "Support ticket submitted to DineOS Platform Admin." });
+      queryClient.invalidateQueries({ queryKey: ["my-support-tickets"] });
+    },
+    onError: (err) => setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed" }),
+  });
+
   const loadQrPreview = async (table: DiningTable) => {
     setQrModalTable(table);
     setQrSvgMarkup(null);
@@ -179,6 +209,7 @@ export default function DashboardPage() {
     { id: "menu", label: "Menu", icon: <Utensils className="h-4 w-4" /> },
     { id: "branches", label: "Branches", icon: <Building2 className="h-4 w-4" /> },
     { id: "analytics", label: "Analytics", icon: <BarChart3 className="h-4 w-4" /> },
+    { id: "support", label: "Support", icon: <LifeBuoy className="h-4 w-4" /> },
   ];
 
   return (
@@ -193,6 +224,11 @@ export default function DashboardPage() {
               <div>
                 <div className="text-sm font-bold">DineOS Admin</div>
                 <div className="text-xs text-[#747A75]">{user?.full_name}</div>
+                {currentRestQuery.data?.restaurant_code && (
+                  <span className="mt-1 inline-block rounded bg-[#202321] px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                    {currentRestQuery.data.restaurant_code}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -290,6 +326,8 @@ export default function DashboardPage() {
                     <option value="KITCHEN">Kitchen</option>
                     <option value="CASHIER">Cashier</option>
                     <option value="MANAGER">Manager</option>
+                    <option value="ADMIN">Admin</option>
+                    <option value="ACCOUNTANT">Accountant</option>
                   </select>
                   <Button type="submit" size="sm" loading={createStaff.isPending}>Create</Button>
                 </div>
@@ -297,7 +335,13 @@ export default function DashboardPage() {
               <ul className="divide-y divide-[#E9E5DC]">
                 {staffQuery.data?.map((s) => (
                   <li key={s.id} className="flex items-center justify-between py-3 text-sm">
-                    <div><div className="font-semibold">{s.full_name}</div><div className="text-xs text-[#747A75]">{s.email}</div></div>
+                    <div>
+                      <div className="flex items-center gap-2 font-semibold">
+                        {s.staff_code && <span className="rounded bg-[#E9E5DC] px-1.5 py-0.5 font-mono text-xs">{s.staff_code}</span>}
+                        {s.full_name}
+                      </div>
+                      <div className="text-xs text-[#747A75]">{s.email}</div>
+                    </div>
                     <Badge tone="info">{s.role}</Badge>
                   </li>
                 ))}
@@ -362,13 +406,34 @@ export default function DashboardPage() {
           )}
 
           {section === "analytics" && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-fade-up">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-lg font-bold">Revenue &amp; Operational Analytics</h1>
+                <div className="flex gap-1.5 rounded-lg border border-[#E9E5DC] bg-white p-1 text-xs font-semibold">
+                  {[
+                    { id: "today", label: "Today" },
+                    { id: "7d", label: "7 Days" },
+                    { id: "30d", label: "30 Days" },
+                    { id: "all", label: "All Time" },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => setAnalyticsPeriod(p.id as typeof analyticsPeriod)}
+                      className={`rounded-md px-3 py-1 transition-colors ${
+                        analyticsPeriod === p.id ? "bg-[#202321] text-white" : "text-[#747A75] hover:bg-[#F8F6F1]"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                <Card><div className="text-xs text-[#747A75]">Total Collected</div><strong className="text-2xl tabular-nums text-[#32845B]">₹{(analyticsQuery.data?.total_collected ?? 0).toFixed(2)}</strong></Card>
-                <Card><div className="text-xs text-[#747A75]">Bills Settled</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_bills ?? 0}</strong></Card>
-                <Card><div className="text-xs text-[#747A75]">Total Sales</div><strong className="text-2xl tabular-nums">₹{(analyticsQuery.data?.total_sales ?? 0).toFixed(2)}</strong></Card>
-                <Card><div className="text-xs text-[#747A75]">Total Orders</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_orders ?? 0}</strong></Card>
-                <Card><div className="text-xs text-[#747A75]">Active Tables</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.active_tables ?? 0} / {analyticsQuery.data?.total_tables ?? 0}</strong></Card>
+                <Card className="border-t-4 border-t-[#32845B] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Total Collected</div><strong className="text-2xl tabular-nums text-[#32845B]">₹{(analyticsQuery.data?.total_collected ?? 0).toFixed(2)}</strong></Card>
+                <Card className="border-t-4 border-t-[#566B52] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Bills Settled</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_bills ?? 0}</strong></Card>
+                <Card className="border-t-4 border-t-[#C76E4A] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Total Sales</div><strong className="text-2xl tabular-nums">₹{(analyticsQuery.data?.total_sales ?? 0).toFixed(2)}</strong></Card>
+                <Card className="hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Total Orders</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_orders ?? 0}</strong></Card>
+                <Card className="hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Active Tables</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.active_tables ?? 0} / {analyticsQuery.data?.total_tables ?? 0}</strong></Card>
               </div>
               <div className="grid gap-6 lg:grid-cols-2">
                 <Card>
@@ -445,6 +510,48 @@ export default function DashboardPage() {
                   )}
                 </Card>
               </div>
+            </div>
+          )}
+
+          {section === "support" && (
+            <div className="space-y-6 animate-fade-up">
+              <Card>
+                <h2 className="mb-1 text-base font-semibold">Contact DineOS Platform Support</h2>
+                <p className="mb-4 text-xs text-[#747A75]">
+                  Report a technical issue or request assistance. Your Restaurant ID ({currentRestQuery.data?.restaurant_code || "Pending"}) is attached automatically.
+                </p>
+                <form onSubmit={(e) => { e.preventDefault(); createSupportTicket.mutate(); }} className="space-y-3">
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <input value={supportSubject} onChange={(e) => setSupportSubject(e.target.value)} placeholder="Subject (e.g. Kitchen ticket delay)" required className="sm:col-span-2 h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
+                    <select value={supportPriority} onChange={(e) => setSupportPriority(e.target.value)} className="h-9 rounded-md border border-[#D5CFC4] bg-white px-2 text-sm">
+                      <option value="LOW">Low Priority</option>
+                      <option value="MEDIUM">Medium Priority</option>
+                      <option value="HIGH">High Priority</option>
+                      <option value="CRITICAL">Critical</option>
+                    </select>
+                  </div>
+                  <textarea value={supportMessage} onChange={(e) => setSupportMessage(e.target.value)} placeholder="Describe the issue..." required rows={3} className="w-full rounded-md border border-[#D5CFC4] p-3 text-sm" />
+                  <Button type="submit" size="sm" loading={createSupportTicket.isPending}>Submit Support Ticket</Button>
+                </form>
+              </Card>
+              <Card>
+                <h2 className="mb-3 text-base font-semibold">Your Support Tickets</h2>
+                {!supportTicketsQuery.data?.length ? (
+                  <EmptyState title="No support tickets" description="Submitted tickets and platform admin status updates appear here." />
+                ) : (
+                  <ul className="divide-y divide-[#E9E5DC] text-sm">
+                    {supportTicketsQuery.data.map((t) => (
+                      <li key={t.id} className="flex items-center justify-between py-2.5">
+                        <div>
+                          <span className="mr-2 font-mono text-xs font-bold text-[#C76E4A]">{t.ticket_code}</span>
+                          <span className="font-semibold">{t.subject}</span>
+                        </div>
+                        <Badge tone={t.status === "RESOLVED" || t.status === "CLOSED" ? "success" : "info"}>{t.status}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
             </div>
           )}
         </main>

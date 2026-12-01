@@ -36,7 +36,7 @@ export function Button({
   return (
     <button
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-md border font-semibold transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-md border font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C76E4A]/40 disabled:opacity-60 disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...props}
     >
       {loading && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -47,7 +47,7 @@ export function Button({
 
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={`rounded-lg border border-[#E9E5DC] bg-white p-5 shadow-[0_2px_10px_rgba(32,35,33,0.04)] ${className}`}>
+    <div className={`rounded-xl border border-[#E9E5DC] bg-white p-5 shadow-[0_2px_12px_rgba(32,35,33,0.04)] transition-all duration-200 ${className}`}>
       {children}
     </div>
   );

@@ -129,13 +129,37 @@ export default function KDSPage() {
             <EmptyState title="Kitchen queue is clear" description="New customer QR orders will appear here automatically." />
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#2E332F] bg-[#202321] px-4 py-3 text-xs">
+              <span className="font-semibold uppercase tracking-wider text-[#87968A]">All-Day Prep Counter:</span>
+              {Object.entries(
+                ticketsQuery.data.reduce<Record<string, number>>((acc, t) => {
+                  if (t.status !== "READY") {
+                    for (const it of t.items) {
+                      acc[it.item_name] = (acc[it.item_name] || 0) + it.quantity;
+                    }
+                  }
+                  return acc;
+                }, {}),
+              ).map(([name, qty]) => (
+                <span key={name} className="rounded-full border border-[#3A3F3B] bg-[#2A2E2B] px-2.5 py-1 font-semibold text-[#F8F6F1]">
+                  {name} × {qty}
+                </span>
+              ))}
+            </div>
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {ticketsQuery.data.map((t) => {
               const action = nextAction[t.status];
               return (
                 <div
                   key={t.ticket_id}
-                  className="rounded-lg border border-[#E9E5DC] border-t-4 border-t-[#C76E4A] bg-white p-4 text-[#202321]"
+                  className={`rounded-xl border border-[#E9E5DC] border-t-4 bg-white p-4 text-[#202321] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg animate-fade-up ${
+                    elapsedMinutesCount(t.created_at) >= 15 && t.status !== "READY"
+                      ? "border-t-[#C6534B] ring-2 ring-[#C6534B]/30"
+                      : t.status === "READY"
+                        ? "border-t-[#32845B]"
+                        : "border-t-[#C76E4A]"
+                  }`}
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <strong className="text-xl">Table {t.table_number}</strong>
@@ -198,6 +222,7 @@ export default function KDSPage() {
                 </div>
               );
             })}
+            </div>
           </div>
         )}
       </main>

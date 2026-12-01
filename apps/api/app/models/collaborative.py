@@ -21,6 +21,7 @@ class TableSessionGuest(Base):
         Uuid(as_uuid=True), ForeignKey("table_sessions.id", ondelete="CASCADE"), nullable=False
     )
     guest_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    whatsapp_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     guest_token: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
     is_host: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
