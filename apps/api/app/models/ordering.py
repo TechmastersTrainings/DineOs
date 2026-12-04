@@ -40,6 +40,10 @@ class DiningTable(Base, TimestampMixin):
     capacity: Mapped[int] = mapped_column(Integer, default=4, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="AVAILABLE", nullable=False)  # AVAILABLE, OCCUPIED, BILL_REQUESTED, CLEANING
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    assigned_waiter_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    previous_waiter_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
 
     qr_tokens: Mapped[list["TableQRToken"]] = relationship(back_populates="table")
 

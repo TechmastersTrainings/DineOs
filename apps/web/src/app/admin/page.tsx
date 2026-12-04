@@ -207,12 +207,12 @@ export default function SuperAdminPage() {
 
   if (!isSuperAdmin) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8F6F1] p-6">
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F4EE] p-6">
         <Card className="max-w-md text-center animate-pop-in">
-          <ShieldAlert className="mx-auto h-8 w-8 text-[#C6534B]" />
+          <ShieldAlert className="mx-auto h-8 w-8 text-[#DC2626]" />
           <h1 className="mt-3 text-lg font-semibold">Platform Super Admin Only</h1>
-          <p className="mt-1 text-sm text-[#747A75]">Sign in with a Super Admin account to access platform governance.</p>
-          <Link href="/login" className="mt-4 inline-block rounded-md bg-[#202321] px-4 py-2 text-sm font-semibold text-white">
+          <p className="mt-1 text-sm text-[#615D56]">Sign in with a Super Admin account to access platform governance.</p>
+          <Link href="/login" className="mt-4 inline-block rounded-md bg-[#171614] px-4 py-2 text-sm font-semibold text-white">
             Sign In
           </Link>
         </Card>
@@ -223,26 +223,26 @@ export default function SuperAdminPage() {
   const data = overviewQuery.data;
 
   return (
-    <div className="min-h-screen bg-[#F8F6F1] text-[#202321]">
-      <header className="border-b border-[#323633] bg-[#202321] px-6 py-4 text-white">
+    <div className="min-h-screen bg-[#F4F5F7] text-zinc-900">
+      <header className="border-b border-white/10 bg-[#171614] px-6 py-4 text-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-md bg-[#2E332F]">
-              <ShieldCheck className="h-5 w-5 text-[#C76E4A]" />
+              <ShieldCheck className="h-5 w-5 text-[#C84B31]" />
             </span>
             <div>
               <h1 className="text-lg font-bold">DineOS Platform Super Admin</h1>
-              <p className="text-xs text-[#87968A]">Techmasters Innovations Pvt Ltd • Tenant Governance &amp; Monitoring</p>
+              <p className="text-xs text-[#94A3B8]">Techmasters Innovations Pvt Ltd • Tenant Governance &amp; Monitoring</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <Link
               href="/admin/database"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#C76E4A]/50 bg-[#C76E4A]/15 px-3 py-1.5 text-xs font-semibold text-[#F4B89E] hover:bg-[#C76E4A]/25"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#C84B31]/50 bg-[#C84B31]/15 px-3 py-1.5 text-xs font-semibold text-[#FDBA74] hover:bg-[#C84B31]/25"
             >
               <Database className="h-3.5 w-3.5" /> Database Portal
             </Link>
-            <Link href="/" className="rounded-md border border-[#3A3F3B] px-3 py-1.5 text-xs font-semibold hover:bg-[#2E332F]">
+            <Link href="/" className="rounded-md border border-[#1E293B] px-3 py-1.5 text-xs font-semibold hover:bg-[#2E332F]">
               Home
             </Link>
             <Button variant="outline" size="sm" onClick={handleLogout}>
@@ -252,7 +252,7 @@ export default function SuperAdminPage() {
         </div>
       </header>
 
-      <div className="border-b border-[#E9E5DC] bg-white px-6">
+      <div className="border-b border-[#E4DFD5] bg-white px-6">
         <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto py-2.5 text-xs font-semibold">
           {[
             { id: "overview", label: "Overview & Restaurants", icon: Building2 },
@@ -268,7 +268,7 @@ export default function SuperAdminPage() {
                 key={item.id}
                 onClick={() => setTab(item.id as typeof tab)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 transition-colors ${
-                  tab === item.id ? "bg-[#202321] text-white" : "text-[#747A75] hover:bg-[#F8F6F1] hover:text-[#202321]"
+                  tab === item.id ? "bg-[#171614] text-white" : "text-[#615D56] hover:bg-[#F7F4EE] hover:text-[#171614]"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" /> {item.label}
@@ -282,38 +282,38 @@ export default function SuperAdminPage() {
         {notice && <Alert type={notice.type} message={notice.message} />}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-          <Card className="p-4 border-t-4 border-t-[#202321]">
-            <div className="text-xs text-[#747A75]">Restaurants</div>
+          <Card className="p-4 border-t-4 border-t-[#171614]">
+            <div className="text-xs text-[#615D56]">Restaurants</div>
             <strong className="text-2xl tabular-nums">{data?.total_restaurants ?? 0}</strong>
-            <div className="mt-1 text-[11px] text-[#747A75]">
+            <div className="mt-1 text-[11px] text-[#615D56]">
               {data?.active_restaurants ?? 0} Active • {data?.pending_restaurants ?? 0} Trial • {data?.suspended_restaurants ?? 0} Susp.
             </div>
           </Card>
-          <Card className="p-4 border-t-4 border-t-[#566B52]">
-            <div className="text-xs text-[#747A75]">Staff Accounts</div>
+          <Card className="p-4 border-t-4 border-t-[#059669]">
+            <div className="text-xs text-[#615D56]">Staff Accounts</div>
             <strong className="text-2xl tabular-nums">{data?.total_staff ?? 0}</strong>
-            <div className="mt-1 text-[11px] text-[#747A75]">
+            <div className="mt-1 text-[11px] text-[#615D56]">
               {data?.staff_by_role?.WAITER ?? 0} Waiter • {data?.staff_by_role?.KITCHEN ?? 0} Kitchen
             </div>
           </Card>
-          <Card className="p-4 border-t-4 border-t-[#C76E4A]">
-            <div className="text-xs text-[#747A75]">Total Orders</div>
+          <Card className="p-4 border-t-4 border-t-[#C84B31]">
+            <div className="text-xs text-[#615D56]">Total Orders</div>
             <strong className="text-2xl tabular-nums">{data?.total_orders ?? 0}</strong>
-            <div className="mt-1 text-[11px] text-[#747A75]">{data?.total_payments ?? 0} captured payments</div>
+            <div className="mt-1 text-[11px] text-[#615D56]">{data?.total_payments ?? 0} captured payments</div>
           </Card>
-          <Card className="p-4 border-t-4 border-t-[#32845B]">
-            <div className="text-xs text-[#747A75]">Platform MRR</div>
-            <strong className="text-2xl tabular-nums text-[#32845B]">₹{(data?.platform_mrr ?? 0).toFixed(2)}</strong>
+          <Card className="p-4 border-t-4 border-t-[#059669]">
+            <div className="text-xs text-[#615D56]">Platform MRR</div>
+            <strong className="text-2xl tabular-nums text-[#059669]">₹{(data?.platform_mrr ?? 0).toFixed(2)}</strong>
           </Card>
-          <Card className={`p-4 border-t-4 ${(data?.critical_incidents ?? 0) > 0 ? "border-t-[#C6534B]" : "border-t-[#537C9D]"}`}>
-            <div className="text-xs text-[#747A75]">Open Incidents</div>
+          <Card className={`p-4 border-t-4 ${(data?.critical_incidents ?? 0) > 0 ? "border-t-[#DC2626]" : "border-t-[#0284C7]"}`}>
+            <div className="text-xs text-[#615D56]">Open Incidents</div>
             <strong className="text-2xl tabular-nums">{data?.open_incidents ?? 0}</strong>
-            <div className="mt-1 text-[11px] text-[#C6534B]">{data?.critical_incidents ?? 0} Critical</div>
+            <div className="mt-1 text-[11px] text-[#DC2626]">{data?.critical_incidents ?? 0} Critical</div>
           </Card>
           <Card className="p-4 border-t-4 border-t-[#D49A42]">
-            <div className="text-xs text-[#747A75]">Support Tickets</div>
+            <div className="text-xs text-[#615D56]">Support Tickets</div>
             <strong className="text-2xl tabular-nums">{data?.open_support_tickets ?? 0}</strong>
-            <div className="mt-1 text-[11px] text-[#747A75]">{data?.affected_restaurants ?? 0} affected tenants</div>
+            <div className="mt-1 text-[11px] text-[#615D56]">{data?.affected_restaurants ?? 0} affected tenants</div>
           </Card>
         </div>
 
@@ -322,22 +322,22 @@ export default function SuperAdminPage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold">Registered Restaurants</h2>
-                <p className="text-xs text-[#747A75]">Search by permanent Restaurant ID (e.g. DINE-REST-000001), name, or email.</p>
+                <p className="text-xs text-[#615D56]">Search by permanent Restaurant ID (e.g. DINE-REST-000001), name, or email.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#747A75]" />
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#615D56]" />
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search DINE-REST-000001 or name..."
-                    className="h-9 w-64 rounded-md border border-[#D5CFC4] pl-9 pr-3 text-sm"
+                    className="h-9 w-64 rounded-md border border-[#CBD5E1] pl-9 pr-3 text-sm"
                   />
                 </div>
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="h-9 rounded-md border border-[#D5CFC4] bg-white px-2.5 text-sm"
+                  className="h-9 rounded-md border border-[#CBD5E1] bg-white px-2.5 text-sm"
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="ACTIVE">Active</option>
@@ -351,10 +351,10 @@ export default function SuperAdminPage() {
             ) : (
               <div className="space-y-2.5">
                 {data.restaurants.map((r) => (
-                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E9E5DC] p-3.5 text-sm hover:border-[#C76E4A]/40">
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E4DFD5] p-3.5 text-sm hover:border-[#C84B31]/40">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="rounded bg-[#202321] px-2 py-0.5 font-mono text-xs font-semibold text-white">
+                        <span className="rounded bg-[#171614] px-2 py-0.5 font-mono text-xs font-semibold text-white">
                           {r.restaurant_code || "PENDING-ID"}
                         </span>
                         <span className="font-semibold">{r.name}</span>
@@ -362,7 +362,7 @@ export default function SuperAdminPage() {
                           {r.status}
                         </Badge>
                       </div>
-                      <div className="mt-1 text-xs text-[#747A75]">
+                      <div className="mt-1 text-xs text-[#615D56]">
                         {r.email} • {r.branch_count} branches • Registered {new Date(r.created_at).toLocaleDateString()}
                       </div>
                     </div>
@@ -376,7 +376,7 @@ export default function SuperAdminPage() {
                               e.target.value = "";
                             }
                           }}
-                          className="h-8 rounded-md border border-[#D5CFC4] bg-white px-2 text-xs font-medium"
+                          className="h-8 rounded-md border border-[#CBD5E1] bg-white px-2 text-xs font-medium"
                         >
                           <option value="">Assign Plan...</option>
                           {data.plans.map((p) => (
@@ -388,7 +388,7 @@ export default function SuperAdminPage() {
                       )}
                       <Link
                         href={`/admin/${r.id}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#E9E5DC] bg-[#F8F6F1] px-3 py-1.5 text-xs font-semibold hover:bg-[#E9E5DC]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E4DFD5] bg-[#F7F4EE] px-3 py-1.5 text-xs font-semibold hover:bg-[#E4DFD5]"
                       >
                         360° Profile <ExternalLink className="h-3.5 w-3.5" />
                       </Link>
@@ -405,7 +405,7 @@ export default function SuperAdminPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="border-[#ECC6C3] text-[#C6534B] hover:bg-[#FBEFEE]"
+                        className="border-[#FECACA] text-[#DC2626] hover:bg-[#FEF2F2]"
                         onClick={() => setConfirmDelete({ id: r.id, name: r.name, restaurant_code: r.restaurant_code })}
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Delete
@@ -426,19 +426,19 @@ export default function SuperAdminPage() {
             ) : (
               <div className="space-y-3">
                 {incidentsQuery.data.map((inc) => (
-                  <div key={inc.id} className="rounded-lg border border-[#E9E5DC] p-4 text-sm">
+                  <div key={inc.id} className="rounded-lg border border-[#E4DFD5] p-4 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-[#C6534B]">{inc.incident_code}</span>
+                        <span className="font-mono text-xs font-bold text-[#DC2626]">{inc.incident_code}</span>
                         <strong>{inc.restaurant_name}</strong>
-                        {inc.restaurant_code && <span className="font-mono text-xs text-[#747A75]">({inc.restaurant_code})</span>}
+                        {inc.restaurant_code && <span className="font-mono text-xs text-[#615D56]">({inc.restaurant_code})</span>}
                         <Badge tone={inc.severity === "CRITICAL" ? "error" : "warning"}>{inc.severity}</Badge>
                         <Badge tone={inc.status === "RESOLVED" || inc.status === "CLOSED" ? "success" : "info"}>{inc.status}</Badge>
                       </div>
-                      <span className="text-xs text-[#747A75]">Occurrences: <strong>{inc.frequency}</strong></span>
+                      <span className="text-xs text-[#615D56]">Occurrences: <strong>{inc.frequency}</strong></span>
                     </div>
-                    <p className="mt-1.5 text-xs text-[#202321]">[{inc.affected_module}] {inc.description}</p>
-                    {inc.resolution_notes && <p className="mt-1 text-xs text-[#32845B]">Resolution: {inc.resolution_notes}</p>}
+                    <p className="mt-1.5 text-xs text-[#171614]">[{inc.affected_module}] {inc.description}</p>
+                    {inc.resolution_notes && <p className="mt-1 text-xs text-[#059669]">Resolution: {inc.resolution_notes}</p>}
                     {inc.status !== "RESOLVED" && inc.status !== "CLOSED" && (
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button
@@ -478,14 +478,14 @@ export default function SuperAdminPage() {
             ) : (
               <div className="space-y-3">
                 {ticketsQuery.data.map((t) => (
-                  <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E9E5DC] p-3.5 text-sm">
+                  <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E4DFD5] p-3.5 text-sm">
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-xs font-bold">{t.ticket_code}</span>
                         <strong>{t.subject}</strong>
                         <Badge tone={t.status === "RESOLVED" || t.status === "CLOSED" ? "success" : "warning"}>{t.status}</Badge>
                       </div>
-                      <div className="mt-1 text-xs text-[#747A75]">
+                      <div className="mt-1 text-xs text-[#615D56]">
                         {t.restaurant_name} ({t.restaurant_code || "N/A"}) • {t.category} • Priority {t.priority}
                       </div>
                     </div>
@@ -512,16 +512,16 @@ export default function SuperAdminPage() {
           <Card>
             <h2 className="mb-3 text-base font-semibold">Subscription Plans</h2>
             <form onSubmit={(e) => { e.preventDefault(); createPlan.mutate(); }} className="mb-4 flex flex-wrap gap-2">
-              <input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="Plan name (e.g. Growth)" required className="h-9 flex-1 rounded-md border border-[#D5CFC4] px-3 text-sm" />
-              <input type="number" value={planPrice} onChange={(e) => setPlanPrice(e.target.value)} placeholder="₹/mo" required className="h-9 w-28 rounded-md border border-[#D5CFC4] px-3 text-sm" />
+              <input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="Plan name (e.g. DineOS All-Access)" required className="h-9 flex-1 rounded-md border border-[#CBD5E1] px-3 text-sm" />
+              <input type="number" value={planPrice} onChange={(e) => setPlanPrice(e.target.value)} placeholder="₹/mo" required className="h-9 w-28 rounded-md border border-[#CBD5E1] px-3 text-sm" />
               <Button type="submit" size="sm" loading={createPlan.isPending}>Add Plan</Button>
             </form>
             <div className="space-y-2 text-sm">
               {data?.plans.map((p) => (
-                <div key={p.id} className="flex justify-between rounded-md bg-[#F8F6F1] px-3.5 py-2.5">
+                <div key={p.id} className="flex justify-between rounded-md bg-[#F7F4EE] px-3.5 py-2.5">
                   <div>
                     <strong>{p.name}</strong>
-                    <span className="ml-2 text-xs text-[#747A75]">Up to {p.max_branches} branches • {p.max_tables} tables</span>
+                    <span className="ml-2 text-xs text-[#615D56]">Up to {p.max_branches} branches • {p.max_tables} tables</span>
                   </div>
                   <span className="font-semibold tabular-nums">₹{p.monthly_price.toFixed(2)}/mo</span>
                 </div>
@@ -533,16 +533,16 @@ export default function SuperAdminPage() {
         {tab === "health" && (
           <div className="grid gap-4 sm:grid-cols-3">
             <Card>
-              <div className="text-xs text-[#747A75]">Database Status</div>
-              <strong className="mt-1 block text-xl text-[#32845B]">{healthQuery.data?.database.status ?? "CHECKING"}</strong>
-              <span className="text-xs text-[#747A75]">Latency: {healthQuery.data?.database.latency_ms ?? 0} ms</span>
+              <div className="text-xs text-[#615D56]">Database Status</div>
+              <strong className="mt-1 block text-xl text-[#059669]">{healthQuery.data?.database.status ?? "CHECKING"}</strong>
+              <span className="text-xs text-[#615D56]">Latency: {healthQuery.data?.database.latency_ms ?? 0} ms</span>
             </Card>
             <Card>
-              <div className="text-xs text-[#747A75]">API Gateway</div>
-              <strong className="mt-1 block text-xl text-[#32845B]">{healthQuery.data?.api.status ?? "CHECKING"}</strong>
+              <div className="text-xs text-[#615D56]">API Gateway</div>
+              <strong className="mt-1 block text-xl text-[#059669]">{healthQuery.data?.api.status ?? "CHECKING"}</strong>
             </Card>
             <Card>
-              <div className="text-xs text-[#747A75]">Active Incidents</div>
+              <div className="text-xs text-[#615D56]">Active Incidents</div>
               <strong className="mt-1 block text-xl">{healthQuery.data?.open_incidents ?? 0}</strong>
             </Card>
           </div>
@@ -551,7 +551,7 @@ export default function SuperAdminPage() {
         {tab === "audit" && (
           <Card>
             <h2 className="mb-3 text-base font-semibold">Recent Immutable Platform Audit Logs</h2>
-            <ul className="divide-y divide-[#E9E5DC] text-xs font-mono text-[#747A75]">
+            <ul className="divide-y divide-[#E4DFD5] text-xs font-mono text-[#615D56]">
               {data?.audit_logs.map((a) => (
                 <li key={a.id} className="flex justify-between py-2">
                   <span>{a.action} • {a.resource_type}</span>
@@ -566,8 +566,8 @@ export default function SuperAdminPage() {
       {confirmDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4">
           <Card className="w-full max-w-md animate-pop-in">
-            <h3 className="text-base font-bold text-[#C6534B]">Delete Restaurant?</h3>
-            <p className="mt-2 text-sm text-[#747A75]">
+            <h3 className="text-base font-bold text-[#DC2626]">Delete Restaurant?</h3>
+            <p className="mt-2 text-sm text-[#615D56]">
               Are you sure you want to permanently delete <strong>{confirmDelete.name}</strong>{" "}
               {confirmDelete.restaurant_code ? `(${confirmDelete.restaurant_code})` : ""}? This removes the restaurant from active tenants while preserving the deletion audit log.
             </p>

@@ -138,3 +138,135 @@ async def test_kds_waiter_service_requests_and_isolation(async_client: AsyncClie
     resolved = await async_client.post(f"/api/v1/waiter/requests/{req_id}/resolve", headers=headers_a)
     assert resolved.status_code == 200
     assert resolved.json()["status"] == "RESOLVED"
+
+
+@pytest.mark.asyncio
+async def test_waiter_table_lock_transfer_and_targeted_requests(async_client: AsyncClient):
+    res = (
+        await async_client.post(
+            "/api/v1/auth/onboard",
+            json={
+                "restaurant_name": "Spice Garden",
+                "branch_name": "Main",
+                "owner_name": "Owner",
+                "owner_email": "owner@spice.in",
+                "password": "Password123!",
+            },
+        )
+    ).json()
+    owner_headers = {"Authorization": f"Bearer {res['access_token']}"}
+    branch_id = res["branch_ids"][0]
+
+    # Create 2 tables
+    t1 = (
+        await async_client.post(
+            "/api/v1/tables",
+            headers=owner_headers,
+            json={"branch_id": branch_id, "table_number": "T1", "capacity": 4},
+        )
+    ).json()
+    t2 = (
+        await async_client.post(
+            "/api/v1/tables",
+            headers=owner_headers,
+            json={"branch_id": branch_id, "table_number": "T2", "capacity": 4},
+        )
+    ).json()
+
+    # Create 2 waiters: Don & Alex
+    await async_client.post(
+        "/api/v1/staff",
+        headers=owner_headers,
+        json={
+            "full_name": "Don",
+            "email": "don@spice.in",
+            "password": "Password123!",
+            "role_name": "WAITER",
+            "branch_ids": [branch_id],
+        },
+    )
+    await async_client.post(
+        "/api/v1/staff",
+        headers=owner_headers,
+        json={
+            "full_name": "Alex",
+            "email": "alex@spice.in",
+            "password": "Password123!",
+            "role_name": "WAITER",
+            "branch_ids": [branch_id],
+        },
+    )
+
+    don_login = (
+        await async_client.post(
+            "/api/v1/auth/login",
+            json={"email": "don@spice.in", "password": "Password123!"},
+        )
+    ).json()
+    alex_login = (
+        await async_client.post(
+            "/api/v1/auth/login",
+            json={"email": "alex@spice.in", "password": "Password123!"},
+        )
+    ).json()
+    don_headers = {"Authorization": f"Bearer {don_login['access_token']}"}
+    alex_headers = {"Authorization": f"Bearer {alex_login['access_token']}"}
+    alex_user_id = alex_login["user_id"]
+
+    # Don claims multiple tables (unlimited)
+    c1 = await async_client.post(f"/api/v1/waiter/tables/{t1['id']}/claim", headers=don_headers)
+    assert c1.status_code == 200
+    assert c1.json()["assigned_waiter_name"] == "Don"
+
+    c2 = await async_client.post(f"/api/v1/waiter/tables/{t2['id']}/claim", headers=don_headers)
+    assert c2.status_code == 200
+    assert c2.json()["assigned_waiter_name"] == "Don"
+
+    # Alex tries to claim T1 -> 409 lock popup message
+    blocked = await async_client.post(f"/api/v1/waiter/tables/{t1['id']}/claim", headers=alex_headers)
+    assert blocked.status_code == 409
+    assert "This table is locked to Don. You can't take this for now." in blocked.json()["detail"]
+
+    # QR Portal shows Your Waiter: Don
+    qr1_ctx = (await async_client.get(f"/api/v1/public/qr/{t1['qr_token']}")).json()
+    assert qr1_ctx["waiter"]["name"] == "Don"
+    assert qr1_ctx["waiter"]["previous_waiter_name"] is None
+
+    # Customer calls waiter -> only Don sees it, NOT Alex
+    sr = await async_client.post(
+        f"/api/v1/public/qr/{t1['qr_token']}/service-requests",
+        json={"request_type": "WAITER_CALL", "message": "Call Waiter"},
+    )
+    assert sr.status_code == 201
+
+    don_overview = (await async_client.get("/api/v1/waiter/overview", headers=don_headers)).json()
+    alex_overview = (await async_client.get("/api/v1/waiter/overview", headers=alex_headers)).json()
+    assert len(don_overview["service_requests"]) == 1
+    assert len(alex_overview["service_requests"]) == 0
+
+    # Don transfers T1 to Alex
+    tr = await async_client.post(
+        f"/api/v1/waiter/tables/{t1['id']}/transfer",
+        headers=don_headers,
+        json={"target_waiter_id": alex_user_id},
+    )
+    assert tr.status_code == 200
+    assert tr.json()["assigned_waiter_name"] == "Alex"
+    assert tr.json()["previous_waiter_name"] == "Don"
+
+    # QR Portal reflects transfer
+    qr1_after = (await async_client.get(f"/api/v1/public/qr/{t1['qr_token']}")).json()
+    assert qr1_after["waiter"]["name"] == "Alex"
+    assert qr1_after["waiter"]["previous_waiter_name"] == "Don"
+
+    # Open service request now routes to Alex, not Don
+    don_overview_after = (await async_client.get("/api/v1/waiter/overview", headers=don_headers)).json()
+    alex_overview_after = (await async_client.get("/api/v1/waiter/overview", headers=alex_headers)).json()
+    assert len(don_overview_after["service_requests"]) == 0
+    assert len(alex_overview_after["service_requests"]) == 1
+
+    # Alex resets T1 -> clears waiter & previous_waiter_name
+    rst = await async_client.post(f"/api/v1/waiter/tables/{t1['id']}/reset", headers=alex_headers)
+    assert rst.status_code == 200
+    qr1_reset = (await async_client.get(f"/api/v1/public/qr/{t1['qr_token']}")).json()
+    assert qr1_reset["waiter"] is None

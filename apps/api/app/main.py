@@ -44,6 +44,9 @@ async def lifespan(_app: FastAPI):
                 "ALTER TABLE staff ADD COLUMN last_login_at DATETIME",
                 "ALTER TABLE staff ADD COLUMN last_active_at DATETIME",
                 "ALTER TABLE table_session_guests ADD COLUMN whatsapp_number VARCHAR(32)",
+                "ALTER TABLE dining_tables ADD COLUMN assigned_waiter_id CHAR(32)",
+                "ALTER TABLE dining_tables ADD COLUMN previous_waiter_name VARCHAR(160)",
+                "ALTER TABLE service_requests ADD COLUMN assigned_waiter_id CHAR(32)",
             ):
                 try:
                     await conn.execute(text(stmt))

@@ -214,18 +214,18 @@ export default function DashboardPage() {
 
   return (
     <PortalGuard allowedRoles={["OWNER", "MANAGER"]} portalName="Restaurant Admin Portal">
-      <div className="min-h-screen flex flex-col md:flex-row bg-[#F8F6F1] text-[#202321]">
-        <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-[#E9E5DC] bg-white p-5 flex flex-col justify-between">
+      <div className="min-h-screen flex flex-col md:flex-row bg-[#F4F5F7] text-zinc-900">
+        <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-white/10 bg-[#171614] p-5 text-white flex flex-col justify-between">
           <div>
             <div className="mb-6 flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-md bg-[#202321]">
-                <Utensils className="h-4 w-4 text-[#C76E4A]" />
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#C84B31] to-[#9E4E2E]">
+                <Utensils className="h-4 w-4 text-white" />
               </span>
               <div>
-                <div className="text-sm font-bold">DineOS Admin</div>
-                <div className="text-xs text-[#747A75]">{user?.full_name}</div>
+                <div className="text-sm font-bold text-white">DineOS Admin</div>
+                <div className="text-xs text-zinc-400">{user?.full_name}</div>
                 {currentRestQuery.data?.restaurant_code && (
-                  <span className="mt-1 inline-block rounded bg-[#202321] px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                  <span className="mt-1 inline-block rounded-md bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
                     {currentRestQuery.data.restaurant_code}
                   </span>
                 )}
@@ -237,10 +237,10 @@ export default function DashboardPage() {
                 <button
                   key={n.id}
                   onClick={() => setSection(n.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
                     section === n.id
-                      ? "bg-[#202321] text-white"
-                      : "text-[#202321] hover:bg-[#F8F6F1]"
+                      ? "bg-[#C84B31] text-white shadow-[0_0_20px_rgba(79,70,229,0.3)]"
+                      : "text-zinc-400 hover:bg-white/5 hover:text-white"
                   }`}
                 >
                   {n.icon}
@@ -250,7 +250,7 @@ export default function DashboardPage() {
             </nav>
           </div>
 
-          <div className="mt-6 border-t border-[#E9E5DC] pt-4">
+          <div className="mt-6 border-t border-[#E4DFD5] pt-4">
             <Button variant="outline" size="sm" className="w-full" onClick={handleLogout}>
               <LogOut className="h-4 w-4" /> Sign Out
             </Button>
@@ -265,14 +265,14 @@ export default function DashboardPage() {
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h1 className="text-lg font-bold">Tables &amp; Live QR Codes</h1>
-                  <p className="text-xs text-[#747A75]">Generate, preview live scannable QR codes, or download printable QR cards.</p>
+                  <p className="text-xs text-[#615D56]">Generate, preview live scannable QR codes, or download printable QR cards.</p>
                 </div>
                 <Badge tone="neutral">{tablesQuery.data?.length ?? 0} tables</Badge>
               </div>
 
               <form onSubmit={(e) => { e.preventDefault(); createTable.mutate(); }} className="mb-5 flex flex-wrap gap-2">
-                <input value={tableNum} onChange={(e) => setTableNum(e.target.value)} placeholder="Table # (e.g. 03)" required className="h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
-                <input value={tableZone} onChange={(e) => setTableZone(e.target.value)} placeholder="Zone (e.g. Patio)" className="h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
+                <input value={tableNum} onChange={(e) => setTableNum(e.target.value)} placeholder="Table # (e.g. 03)" required className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
+                <input value={tableZone} onChange={(e) => setTableZone(e.target.value)} placeholder="Zone (e.g. Patio)" className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
                 <Button type="submit" size="sm" loading={createTable.isPending}><Plus className="h-4 w-4" /> Create Table &amp; QR</Button>
               </form>
 
@@ -281,12 +281,12 @@ export default function DashboardPage() {
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {tablesQuery.data.map((t) => (
-                    <div key={t.id} className="rounded-lg border border-[#E9E5DC] bg-[#F8F6F1] p-4">
+                    <div key={t.id} className="rounded-lg border border-[#E4DFD5] bg-[#F7F4EE] p-4">
                       <div className="flex items-center justify-between">
                         <strong className="text-base">Table {t.table_number}</strong>
                         <Badge tone={t.status === "AVAILABLE" ? "success" : "warning"}>{t.status}</Badge>
                       </div>
-                      <p className="mt-1 text-xs text-[#747A75]">{t.zone || "Main Dining"} • {t.capacity} seats</p>
+                      <p className="mt-1 text-xs text-[#615D56]">{t.zone || "Main Dining"} • {t.capacity} seats</p>
                       {t.qr_token && (
                         <div className="mt-4 flex flex-wrap gap-2">
                           <Button size="sm" onClick={() => loadQrPreview(t)}>
@@ -312,16 +312,16 @@ export default function DashboardPage() {
               <div className="mb-4 flex items-center justify-between">
                 <div>
                   <h1 className="text-lg font-bold">Staff Accounts (Separate Portals)</h1>
-                  <p className="text-xs text-[#747A75]">Create separate login credentials for Waiters, Kitchen Staff, and Cashiers.</p>
+                  <p className="text-xs text-[#615D56]">Create separate login credentials for Waiters, Kitchen Staff, and Cashiers.</p>
                 </div>
                 <Badge tone="neutral">{staffQuery.data?.length ?? 0} accounts</Badge>
               </div>
               <form onSubmit={(e) => { e.preventDefault(); createStaff.mutate(); }} className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                <input value={staffName} onChange={(e) => setStaffName(e.target.value)} placeholder="Full name" required className="h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
-                <input type="email" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} placeholder="Staff email" required className="h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
-                <input type="password" value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} placeholder="Password (8+)" required minLength={8} className="h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
+                <input value={staffName} onChange={(e) => setStaffName(e.target.value)} placeholder="Full name" required className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
+                <input type="email" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} placeholder="Staff email" required className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
+                <input type="password" value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} placeholder="Password (8+)" required minLength={8} className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
                 <div className="flex gap-2">
-                  <select value={staffRole} onChange={(e) => setStaffRole(e.target.value)} className="h-9 flex-1 rounded-md border border-[#D5CFC4] bg-white px-2 text-sm">
+                  <select value={staffRole} onChange={(e) => setStaffRole(e.target.value)} className="h-9 flex-1 rounded-md border border-[#CBD5E1] bg-white px-2 text-sm">
                     <option value="WAITER">Waiter</option>
                     <option value="KITCHEN">Kitchen</option>
                     <option value="CASHIER">Cashier</option>
@@ -332,15 +332,15 @@ export default function DashboardPage() {
                   <Button type="submit" size="sm" loading={createStaff.isPending}>Create</Button>
                 </div>
               </form>
-              <ul className="divide-y divide-[#E9E5DC]">
+              <ul className="divide-y divide-[#E4DFD5]">
                 {staffQuery.data?.map((s) => (
                   <li key={s.id} className="flex items-center justify-between py-3 text-sm">
                     <div>
                       <div className="flex items-center gap-2 font-semibold">
-                        {s.staff_code && <span className="rounded bg-[#E9E5DC] px-1.5 py-0.5 font-mono text-xs">{s.staff_code}</span>}
+                        {s.staff_code && <span className="rounded bg-[#E4DFD5] px-1.5 py-0.5 font-mono text-xs">{s.staff_code}</span>}
                         {s.full_name}
                       </div>
-                      <div className="text-xs text-[#747A75]">{s.email}</div>
+                      <div className="text-xs text-[#615D56]">{s.email}</div>
                     </div>
                     <Badge tone="info">{s.role}</Badge>
                   </li>
@@ -353,14 +353,14 @@ export default function DashboardPage() {
             <Card>
               <h1 className="mb-4 text-lg font-bold">Branches</h1>
               <form onSubmit={(e) => { e.preventDefault(); createBranch.mutate(); }} className="mb-4 flex gap-2">
-                <input value={branchName} onChange={(e) => setBranchName(e.target.value)} placeholder="Branch name" required className="h-9 flex-1 rounded-md border border-[#D5CFC4] px-3 text-sm" />
-                <input value={branchCode} onChange={(e) => setBranchCode(e.target.value)} placeholder="Code" required className="h-9 w-24 rounded-md border border-[#D5CFC4] px-3 text-sm uppercase" />
+                <input value={branchName} onChange={(e) => setBranchName(e.target.value)} placeholder="Branch name" required className="h-9 flex-1 rounded-md border border-[#CBD5E1] px-3 text-sm" />
+                <input value={branchCode} onChange={(e) => setBranchCode(e.target.value)} placeholder="Code" required className="h-9 w-24 rounded-md border border-[#CBD5E1] px-3 text-sm uppercase" />
                 <Button type="submit" size="sm" loading={createBranch.isPending}><Plus className="h-4 w-4" /> Add</Button>
               </form>
-              <ul className="divide-y divide-[#E9E5DC]">
+              <ul className="divide-y divide-[#E4DFD5]">
                 {branchesQuery.data?.map((b) => (
                   <li key={b.id} className="flex items-center justify-between py-2.5 text-sm">
-                    <span><strong>{b.name}</strong> <span className="font-mono text-xs text-[#747A75]">({b.code})</span></span>
+                    <span><strong>{b.name}</strong> <span className="font-mono text-xs text-[#615D56]">({b.code})</span></span>
                     <Badge tone={b.is_active ? "success" : "neutral"}>{b.is_active ? "Active" : "Inactive"}</Badge>
                   </li>
                 ))}
@@ -373,28 +373,28 @@ export default function DashboardPage() {
               <Card>
                 <h2 className="mb-4 text-base font-semibold">Categories</h2>
                 <form onSubmit={(e) => { e.preventDefault(); createCat.mutate(); }} className="mb-4 flex gap-2">
-                  <input value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="Category name" required className="h-9 flex-1 rounded-md border border-[#D5CFC4] px-3 text-sm" />
+                  <input value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="Category name" required className="h-9 flex-1 rounded-md border border-[#CBD5E1] px-3 text-sm" />
                   <Button type="submit" size="sm" loading={createCat.isPending}>Add</Button>
                 </form>
-                <ul className="divide-y divide-[#E9E5DC]">
+                <ul className="divide-y divide-[#E4DFD5]">
                   {catsQuery.data?.map((c) => <li key={c.id} className="py-2 text-sm font-medium">{c.name}</li>)}
                 </ul>
               </Card>
               <Card>
                 <h2 className="mb-4 text-base font-semibold">Menu Items</h2>
                 <form onSubmit={(e) => { e.preventDefault(); createItem.mutate(); }} className="mb-4 grid gap-2 sm:grid-cols-2">
-                  <input value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Dish name" required className="h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
-                  <input type="number" step="0.01" value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} placeholder="Price (₹)" required className="h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
-                  <select value={itemCatId} onChange={(e) => setItemCatId(e.target.value)} className="h-9 rounded-md border border-[#D5CFC4] bg-white px-2 text-sm">
+                  <input value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Dish name" required className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
+                  <input type="number" step="0.01" value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} placeholder="Price (₹)" required className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
+                  <select value={itemCatId} onChange={(e) => setItemCatId(e.target.value)} className="h-9 rounded-md border border-[#CBD5E1] bg-white px-2 text-sm">
                     <option value="">Select category</option>
                     {catsQuery.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                   <Button type="submit" size="sm" loading={createItem.isPending}>Add Dish</Button>
                 </form>
-                <ul className="divide-y divide-[#E9E5DC]">
+                <ul className="divide-y divide-[#E4DFD5]">
                   {itemsQuery.data?.map((i) => (
                     <li key={i.id} className="flex items-center justify-between py-2.5 text-sm">
-                      <div><span className="font-semibold">{i.name}</span> <span className="tabular-nums text-[#747A75]">₹{i.base_price.toFixed(2)}</span></div>
+                      <div><span className="font-semibold">{i.name}</span> <span className="tabular-nums text-[#615D56]">₹{i.base_price.toFixed(2)}</span></div>
                       <Button variant="outline" size="sm" onClick={() => toggleItem.mutate({ id: i.id, is_available: !i.is_available })}>
                         {i.is_available ? "Available" : "Sold Out"}
                       </Button>
@@ -409,7 +409,7 @@ export default function DashboardPage() {
             <div className="space-y-6 animate-fade-up">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h1 className="text-lg font-bold">Revenue &amp; Operational Analytics</h1>
-                <div className="flex gap-1.5 rounded-lg border border-[#E9E5DC] bg-white p-1 text-xs font-semibold">
+                <div className="flex gap-1.5 rounded-lg border border-[#E4DFD5] bg-white p-1 text-xs font-semibold">
                   {[
                     { id: "today", label: "Today" },
                     { id: "7d", label: "7 Days" },
@@ -420,7 +420,7 @@ export default function DashboardPage() {
                       key={p.id}
                       onClick={() => setAnalyticsPeriod(p.id as typeof analyticsPeriod)}
                       className={`rounded-md px-3 py-1 transition-colors ${
-                        analyticsPeriod === p.id ? "bg-[#202321] text-white" : "text-[#747A75] hover:bg-[#F8F6F1]"
+                        analyticsPeriod === p.id ? "bg-[#171614] text-white" : "text-[#615D56] hover:bg-[#F7F4EE]"
                       }`}
                     >
                       {p.label}
@@ -429,11 +429,11 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                <Card className="border-t-4 border-t-[#32845B] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Total Collected</div><strong className="text-2xl tabular-nums text-[#32845B]">₹{(analyticsQuery.data?.total_collected ?? 0).toFixed(2)}</strong></Card>
-                <Card className="border-t-4 border-t-[#566B52] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Bills Settled</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_bills ?? 0}</strong></Card>
-                <Card className="border-t-4 border-t-[#C76E4A] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Total Sales</div><strong className="text-2xl tabular-nums">₹{(analyticsQuery.data?.total_sales ?? 0).toFixed(2)}</strong></Card>
-                <Card className="hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Total Orders</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_orders ?? 0}</strong></Card>
-                <Card className="hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#747A75]">Active Tables</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.active_tables ?? 0} / {analyticsQuery.data?.total_tables ?? 0}</strong></Card>
+                <Card className="border-t-4 border-t-[#059669] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#615D56]">Total Collected</div><strong className="text-2xl tabular-nums text-[#059669]">₹{(analyticsQuery.data?.total_collected ?? 0).toFixed(2)}</strong></Card>
+                <Card className="border-t-4 border-t-[#059669] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#615D56]">Bills Settled</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_bills ?? 0}</strong></Card>
+                <Card className="border-t-4 border-t-[#C84B31] hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#615D56]">Total Sales</div><strong className="text-2xl tabular-nums">₹{(analyticsQuery.data?.total_sales ?? 0).toFixed(2)}</strong></Card>
+                <Card className="hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#615D56]">Total Orders</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.total_orders ?? 0}</strong></Card>
+                <Card className="hover:-translate-y-0.5 hover:shadow-md"><div className="text-xs text-[#615D56]">Active Tables</div><strong className="text-2xl tabular-nums">{analyticsQuery.data?.active_tables ?? 0} / {analyticsQuery.data?.total_tables ?? 0}</strong></Card>
               </div>
               <div className="grid gap-6 lg:grid-cols-2">
                 <Card>
@@ -441,11 +441,11 @@ export default function DashboardPage() {
                   {!analyticsQuery.data?.payment_summary || !Object.keys(analyticsQuery.data.payment_summary).length ? (
                     <EmptyState title="No payments yet" description="Collected UPI and Cash payments appear here automatically." />
                   ) : (
-                    <ul className="divide-y divide-[#E9E5DC] text-sm">
+                    <ul className="divide-y divide-[#E4DFD5] text-sm">
                       {Object.entries(analyticsQuery.data.payment_summary).map(([method, amount]) => (
                         <li key={method} className="flex items-center justify-between py-2.5">
                           <span className="font-medium">{method.replace("_", " ")}</span>
-                          <strong className="tabular-nums text-[#32845B]">₹{amount.toFixed(2)}</strong>
+                          <strong className="tabular-nums text-[#059669]">₹{amount.toFixed(2)}</strong>
                         </li>
                       ))}
                     </ul>
@@ -456,12 +456,12 @@ export default function DashboardPage() {
                   {!analyticsQuery.data?.recent_bills?.length ? (
                     <EmptyState title="No settled bills yet" description="Bills generated when waiters collect payment appear here." />
                   ) : (
-                    <ul className="divide-y divide-[#E9E5DC] text-sm">
+                    <ul className="divide-y divide-[#E4DFD5] text-sm">
                       {analyticsQuery.data.recent_bills.map((b) => (
                         <li key={b.id} className="flex items-center justify-between py-2">
                           <div>
                             <div className="font-mono text-xs font-semibold">{b.invoice_number}</div>
-                            <div className="text-[11px] text-[#747A75]">
+                            <div className="text-[11px] text-[#615D56]">
                               GST ₹{(b.cgst_amount + b.sgst_amount).toFixed(2)} • {new Date(b.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                             </div>
                           </div>
@@ -476,14 +476,14 @@ export default function DashboardPage() {
                   {!analyticsQuery.data?.waiter_performance?.length ? (
                     <EmptyState title="No waiters yet" description="Create waiter accounts in Staff Accounts to track performance." />
                   ) : (
-                    <ul className="divide-y divide-[#E9E5DC] text-sm">
+                    <ul className="divide-y divide-[#E4DFD5] text-sm">
                       {analyticsQuery.data.waiter_performance.map((w) => (
                         <li key={w.waiter_id} className="flex items-center justify-between py-2.5">
                           <div>
                             <div className="font-semibold">{w.waiter_name}</div>
-                            <div className="text-xs text-[#747A75]">{w.tables_served} table(s) served • {w.orders_served} order(s)</div>
+                            <div className="text-xs text-[#615D56]">{w.tables_served} table(s) served • {w.orders_served} order(s)</div>
                           </div>
-                          <strong className="tabular-nums text-[#32845B]">₹{w.total_amount_made.toFixed(2)}</strong>
+                          <strong className="tabular-nums text-[#059669]">₹{w.total_amount_made.toFixed(2)}</strong>
                         </li>
                       ))}
                     </ul>
@@ -492,7 +492,7 @@ export default function DashboardPage() {
                 <Card>
                   <h2 className="mb-3 text-base font-semibold">Popular Dishes</h2>
                   {!analyticsQuery.data?.popular_dishes.length ? <EmptyState title="No orders yet" description="Top dishes appear once orders are placed." /> : (
-                    <ul className="divide-y divide-[#E9E5DC] text-sm">
+                    <ul className="divide-y divide-[#E4DFD5] text-sm">
                       {analyticsQuery.data.popular_dishes.map((d) => (
                         <li key={d.item_name} className="flex justify-between py-2"><span>{d.item_name}</span><strong className="tabular-nums">{d.quantity} sold</strong></li>
                       ))}
@@ -502,9 +502,9 @@ export default function DashboardPage() {
                 <Card>
                   <h2 className="mb-3 text-base font-semibold">Customer Reviews</h2>
                   {!analyticsQuery.data?.reviews.length ? <EmptyState title="No reviews yet" description="Customer feedback appears here." /> : (
-                    <ul className="divide-y divide-[#E9E5DC] text-sm">
+                    <ul className="divide-y divide-[#E4DFD5] text-sm">
                       {analyticsQuery.data.reviews.map((r) => (
-                        <li key={r.id} className="py-2"><Badge tone="success">{r.rating} / 5</Badge> <span className="ml-2 text-[#747A75]">{r.comment || "No comment"}</span></li>
+                        <li key={r.id} className="py-2"><Badge tone="success">{r.rating} / 5</Badge> <span className="ml-2 text-[#615D56]">{r.comment || "No comment"}</span></li>
                       ))}
                     </ul>
                   )}
@@ -517,20 +517,20 @@ export default function DashboardPage() {
             <div className="space-y-6 animate-fade-up">
               <Card>
                 <h2 className="mb-1 text-base font-semibold">Contact DineOS Platform Support</h2>
-                <p className="mb-4 text-xs text-[#747A75]">
+                <p className="mb-4 text-xs text-[#615D56]">
                   Report a technical issue or request assistance. Your Restaurant ID ({currentRestQuery.data?.restaurant_code || "Pending"}) is attached automatically.
                 </p>
                 <form onSubmit={(e) => { e.preventDefault(); createSupportTicket.mutate(); }} className="space-y-3">
                   <div className="grid gap-2 sm:grid-cols-3">
-                    <input value={supportSubject} onChange={(e) => setSupportSubject(e.target.value)} placeholder="Subject (e.g. Kitchen ticket delay)" required className="sm:col-span-2 h-9 rounded-md border border-[#D5CFC4] px-3 text-sm" />
-                    <select value={supportPriority} onChange={(e) => setSupportPriority(e.target.value)} className="h-9 rounded-md border border-[#D5CFC4] bg-white px-2 text-sm">
+                    <input value={supportSubject} onChange={(e) => setSupportSubject(e.target.value)} placeholder="Subject (e.g. Kitchen ticket delay)" required className="sm:col-span-2 h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
+                    <select value={supportPriority} onChange={(e) => setSupportPriority(e.target.value)} className="h-9 rounded-md border border-[#CBD5E1] bg-white px-2 text-sm">
                       <option value="LOW">Low Priority</option>
                       <option value="MEDIUM">Medium Priority</option>
                       <option value="HIGH">High Priority</option>
                       <option value="CRITICAL">Critical</option>
                     </select>
                   </div>
-                  <textarea value={supportMessage} onChange={(e) => setSupportMessage(e.target.value)} placeholder="Describe the issue..." required rows={3} className="w-full rounded-md border border-[#D5CFC4] p-3 text-sm" />
+                  <textarea value={supportMessage} onChange={(e) => setSupportMessage(e.target.value)} placeholder="Describe the issue..." required rows={3} className="w-full rounded-md border border-[#CBD5E1] p-3 text-sm" />
                   <Button type="submit" size="sm" loading={createSupportTicket.isPending}>Submit Support Ticket</Button>
                 </form>
               </Card>
@@ -539,11 +539,11 @@ export default function DashboardPage() {
                 {!supportTicketsQuery.data?.length ? (
                   <EmptyState title="No support tickets" description="Submitted tickets and platform admin status updates appear here." />
                 ) : (
-                  <ul className="divide-y divide-[#E9E5DC] text-sm">
+                  <ul className="divide-y divide-[#E4DFD5] text-sm">
                     {supportTicketsQuery.data.map((t) => (
                       <li key={t.id} className="flex items-center justify-between py-2.5">
                         <div>
-                          <span className="mr-2 font-mono text-xs font-bold text-[#C76E4A]">{t.ticket_code}</span>
+                          <span className="mr-2 font-mono text-xs font-bold text-[#C84B31]">{t.ticket_code}</span>
                           <span className="font-semibold">{t.subject}</span>
                         </div>
                         <Badge tone={t.status === "RESOLVED" || t.status === "CLOSED" ? "success" : "info"}>{t.status}</Badge>
@@ -564,14 +564,14 @@ export default function DashboardPage() {
               <strong className="text-base">Table {qrModalTable.table_number} — Live QR</strong>
               <button onClick={() => setQrModalTable(null)}><X className="h-5 w-5" /></button>
             </div>
-            <div className="mx-auto flex h-56 w-56 items-center justify-center rounded-lg border border-[#E9E5DC] bg-white p-3">
+            <div className="mx-auto flex h-56 w-56 items-center justify-center rounded-lg border border-[#E4DFD5] bg-white p-3">
               {qrSvgMarkup ? (
                 <div className="h-full w-full [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qrSvgMarkup }} />
               ) : (
-                <div className="h-44 w-44 animate-pulse rounded bg-[#E9E5DC]" />
+                <div className="h-44 w-44 animate-pulse rounded bg-[#E4DFD5]" />
               )}
             </div>
-            <p className="mt-3 text-xs text-[#747A75]">Scan to join Table {qrModalTable.table_number} shared cart</p>
+            <p className="mt-3 text-xs text-[#615D56]">Scan to join Table {qrModalTable.table_number} shared cart</p>
             <div className="mt-4 flex flex-col gap-2">
               <Button onClick={() => downloadQrSvg(qrModalTable)}>
                 <Download className="h-4 w-4" /> Download Printable QR (.svg)
@@ -580,7 +580,7 @@ export default function DashboardPage() {
                 <Link
                   href={`/t/${qrModalTable.qr_token}`}
                   target="_blank"
-                  className="inline-flex items-center justify-center gap-2 rounded-md border border-[#E9E5DC] bg-white px-4 py-2 text-sm font-semibold hover:bg-[#F8F6F1]"
+                  className="inline-flex items-center justify-center gap-2 rounded-md border border-[#E4DFD5] bg-white px-4 py-2 text-sm font-semibold hover:bg-[#F7F4EE]"
                 >
                   Open Live Customer QR <ExternalLink className="h-4 w-4" />
                 </Link>

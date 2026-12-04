@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.core.database import get_db, set_tenant_rls_context
 from app.models.billing import Invoice, Payment
 from app.models.collaborative import CartItem, CartItemEvent, SharedCart, TableSessionGuest
-from app.models.foundation import Branch, Restaurant
+from app.models.foundation import Branch, Restaurant, User
 from app.modules.billing.pdf import render_invoice_pdf
 from app.models.operations import KitchenTicket, ServiceRequest
 from app.models.platform import Review
@@ -191,6 +191,7 @@ def _serialize_order(o: Order) -> dict:
         "items": [
             {
                 "id": it.id,
+                "menu_item_id": it.menu_item_id,
                 "item_name": it.item_name,
                 "variant_name": it.variant_name,
                 "modifiers": it.modifiers_json,
@@ -246,6 +247,25 @@ async def get_qr_portal_context(token: str, db: AsyncSession = Depends(get_db)):
         )
     ).scalars().all()
     cart = await _get_or_create_active_cart(db, restaurant.id, branch.id, session.id)
+    open_requests = (
+        await db.execute(
+            select(ServiceRequest)
+            .where(ServiceRequest.table_session_id == session.id, ServiceRequest.status != "RESOLVED")
+            .order_by(ServiceRequest.created_at.desc())
+        )
+    ).scalars().all()
+    latest_inv = (
+        await db.execute(
+            select(Invoice)
+            .where(Invoice.table_session_id == session.id)
+            .order_by(Invoice.created_at.desc())
+        )
+    ).scalars().first()
+    assigned_waiter = (
+        (await db.execute(select(User).where(User.id == table.assigned_waiter_id))).scalar_one_or_none()
+        if table.assigned_waiter_id
+        else None
+    )
 
     return {
         "restaurant": {
@@ -253,15 +273,41 @@ async def get_qr_portal_context(token: str, db: AsyncSession = Depends(get_db)):
             "name": restaurant.name,
             "wifi_ssid": restaurant.settings_json.get("wifi_ssid"),
             "wifi_password": restaurant.settings_json.get("wifi_password"),
+            "upi_vpa": restaurant.settings_json.get("upi_vpa"),
         },
         "branch": {"id": branch.id, "name": branch.name},
         "table": {"id": table.id, "table_number": table.table_number, "zone": table.zone},
+        "waiter": {
+            "id": assigned_waiter.id,
+            "name": assigned_waiter.full_name,
+            "previous_waiter_name": table.previous_waiter_name,
+        }
+        if assigned_waiter
+        else None,
         "session": {"id": session.id, "status": session.status},
         "guests": [
             {"id": g.id, "guest_name": g.guest_name, "whatsapp_number": g.whatsapp_number, "is_host": g.is_host}
             for g in guests
         ],
         "shared_cart": _serialize_shared_cart(cart),
+        "service_requests": [
+            {
+                "id": sr.id,
+                "request_type": sr.request_type,
+                "message": sr.message,
+                "status": sr.status,
+                "created_at": sr.created_at,
+            }
+            for sr in open_requests
+        ],
+        "latest_invoice": {
+            "id": latest_inv.id,
+            "invoice_number": latest_inv.invoice_number,
+            "total_amount": float(latest_inv.total_amount),
+            "payment_status": latest_inv.payment_status,
+        }
+        if latest_inv
+        else None,
         "categories": [{"id": c.id, "name": c.name} for c in categories],
         "menu_items": [
             {
@@ -324,12 +370,25 @@ async def join_table_session(
         "table.session.joined",
         {"table_number": table.table_number, "guest_name": guest.guest_name},
     )
+    visit_count = 1
+    if clean_whatsapp:
+        prior = (
+            await db.execute(
+                select(func.count(TableSessionGuest.id)).where(
+                    TableSessionGuest.restaurant_id == restaurant.id,
+                    TableSessionGuest.whatsapp_number == clean_whatsapp,
+                )
+            )
+        ).scalar_one()
+        visit_count = max(1, int(prior))
+
     return {
         "guest_id": guest.id,
         "guest_name": guest.guest_name,
         "whatsapp_number": guest.whatsapp_number,
         "guest_token": guest.guest_token,
         "session_id": session.id,
+        "visit_count": visit_count,
     }
 
 
@@ -662,6 +721,7 @@ async def create_service_request(
         request_type=payload.request_type,
         message=payload.message,
         status="OPEN",
+        assigned_waiter_id=table.assigned_waiter_id,
     )
     if payload.request_type == "BILL_REQUEST":
         session.status = "BILL_REQUESTED"

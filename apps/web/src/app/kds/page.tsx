@@ -95,14 +95,14 @@ export default function KDSPage() {
 
   return (
     <PortalGuard allowedRoles={["KITCHEN"]} portalName="Kitchen Display System" loginPath="/kds/login" dark>
-    <div className="min-h-screen bg-[#171918] text-[#F8F6F1]">
-      <header className="border-b border-[#2E332F] bg-[#202321] px-6 py-4">
+    <div className="min-h-screen bg-[#171614] text-zinc-100">
+      <header className="border-b border-white/10 bg-[#121514] px-6 py-4">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
           <div className="flex items-center gap-3">
-            <ChefHat className="h-6 w-6 text-[#C76E4A]" />
+            <ChefHat className="h-6 w-6 text-[#C84B31]" />
             <div>
               <h1 className="text-lg font-bold">Kitchen Display System</h1>
-              <p className="text-xs text-[#87968A]">{user?.full_name} • {ticketsQuery.data?.length ?? 0} active tickets</p>
+              <p className="text-xs text-[#94A3B8]">{user?.full_name} • {ticketsQuery.data?.length ?? 0} active tickets</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -125,13 +125,13 @@ export default function KDSPage() {
         )}
 
         {!ticketsQuery.data?.length ? (
-          <div className="mt-10 rounded-lg border border-dashed border-[#3A3F3B] p-12 text-center">
+          <div className="mt-10 rounded-lg border border-dashed border-[#1E293B] p-12 text-center">
             <EmptyState title="Kitchen queue is clear" description="New customer QR orders will appear here automatically." />
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#2E332F] bg-[#202321] px-4 py-3 text-xs">
-              <span className="font-semibold uppercase tracking-wider text-[#87968A]">All-Day Prep Counter:</span>
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#2E332F] bg-[#171614] px-4 py-3 text-xs">
+              <span className="font-semibold uppercase tracking-wider text-[#94A3B8]">All-Day Prep Counter:</span>
               {Object.entries(
                 ticketsQuery.data.reduce<Record<string, number>>((acc, t) => {
                   if (t.status !== "READY") {
@@ -142,7 +142,7 @@ export default function KDSPage() {
                   return acc;
                 }, {}),
               ).map(([name, qty]) => (
-                <span key={name} className="rounded-full border border-[#3A3F3B] bg-[#2A2E2B] px-2.5 py-1 font-semibold text-[#F8F6F1]">
+                <span key={name} className="rounded-full border border-[#1E293B] bg-[#2A2E2B] px-2.5 py-1 font-semibold text-[#F7F4EE]">
                   {name} × {qty}
                 </span>
               ))}
@@ -153,12 +153,12 @@ export default function KDSPage() {
               return (
                 <div
                   key={t.ticket_id}
-                  className={`rounded-xl border border-[#E9E5DC] border-t-4 bg-white p-4 text-[#202321] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg animate-fade-up ${
+                  className={`rounded-xl border border-[#E4DFD5] border-t-4 bg-white p-4 text-[#171614] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg animate-fade-up ${
                     elapsedMinutesCount(t.created_at) >= 15 && t.status !== "READY"
-                      ? "border-t-[#C6534B] ring-2 ring-[#C6534B]/30"
+                      ? "border-t-[#DC2626] ring-2 ring-[#DC2626]/30"
                       : t.status === "READY"
-                        ? "border-t-[#32845B]"
-                        : "border-t-[#C76E4A]"
+                        ? "border-t-[#059669]"
+                        : "border-t-[#C84B31]"
                   }`}
                 >
                   <div className="mb-2 flex items-center justify-between">
@@ -177,24 +177,24 @@ export default function KDSPage() {
                       <Clock className="mr-1 h-3 w-3" /> {elapsedMinutes(t.created_at)}
                     </Badge>
                   </div>
-                  <div className="mb-1 flex items-center justify-between font-mono text-xs text-[#747A75]">
+                  <div className="mb-1 flex items-center justify-between font-mono text-xs text-[#615D56]">
                     <span>Round {String(t.round_number || 1).padStart(2, "0")} • {t.order_number}</span>
                     <span>{t.status}</span>
                   </div>
                   {(t.customer_summary || t.waiter_name) && (
-                    <div className="mb-2 text-xs text-[#566B52] font-medium">
+                    <div className="mb-2 text-xs text-[#059669] font-medium">
                       {t.customer_summary ? `Guests: ${t.customer_summary}` : ""}
                       {t.customer_summary && t.waiter_name ? " • " : ""}
                       {t.waiter_name ? `Waiter: ${t.waiter_name}` : ""}
                     </div>
                   )}
-                  <ul className="mb-3 space-y-1.5 border-y border-[#E9E5DC] py-3 text-base font-semibold">
+                  <ul className="mb-3 space-y-1.5 border-y border-[#E4DFD5] py-3 text-base font-semibold">
                     {t.items.map((it) => (
                       <li key={it.id}>
                         {it.quantity}x {it.item_name}
                         {it.variant_name ? ` (${it.variant_name})` : ""}
                         {it.special_instructions && (
-                          <div className="mt-0.5 rounded bg-[#FDF6E9] px-2 py-1 text-xs font-normal text-[#9E6E20]">
+                          <div className="mt-0.5 rounded bg-[#FFF5EF] px-2 py-1 text-xs font-normal text-[#C2410C]">
                             Note: {it.special_instructions}
                           </div>
                         )}
@@ -202,7 +202,7 @@ export default function KDSPage() {
                     ))}
                   </ul>
                   {t.notes && (
-                    <div className="mb-3 rounded bg-[#FDF6E9] px-2.5 py-1.5 text-xs text-[#9E6E20]">
+                    <div className="mb-3 rounded bg-[#FFF5EF] px-2.5 py-1.5 text-xs text-[#C2410C]">
                       Order Note: {t.notes}
                     </div>
                   )}

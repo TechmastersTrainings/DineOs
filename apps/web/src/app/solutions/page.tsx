@@ -8,13 +8,13 @@ export default function SolutionsPage() {
     ["Multi-Branch Chains", "Centralized owner oversight with branch-level staff RBAC, tables, and inventory."],
   ];
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8F6F1]">
+    <div className="min-h-screen flex flex-col bg-[#F7F4EE]">
       <PublicHeader />
       <main className="mx-auto flex-1 max-w-5xl px-6 py-14">
         <h1 className="font-serif text-4xl font-semibold">Solutions by Format</h1>
         <div className="mt-8 grid gap-5 sm:grid-cols-3">
           {solutions.map(([t, d]) => (
-            <Card key={t}><h2 className="text-base font-semibold">{t}</h2><p className="mt-2 text-sm text-[#747A75]">{d}</p></Card>
+            <Card key={t}><h2 className="text-base font-semibold">{t}</h2><p className="mt-2 text-sm text-[#615D56]">{d}</p></Card>
           ))}
         </div>
       </main>

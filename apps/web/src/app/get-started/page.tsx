@@ -52,37 +52,40 @@ export default function GetStartedPage() {
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-[#F8F6F1]">
-      <div className="hidden lg:flex flex-col justify-between bg-[#202321] p-12 text-[#F8F6F1]">
+    <div className="min-h-screen grid lg:grid-cols-2 bg-[#F7F4EE]">
+      <div className="hidden lg:flex flex-col justify-between bg-[#171614] p-12 text-[#F7F4EE]">
         <Link href="/" className="inline-flex items-center gap-2.5 text-xl font-bold">
           <span className="flex h-9 w-9 items-center justify-center rounded-md bg-[#2E332F]">
-            <Utensils className="h-4 w-4 text-[#C76E4A]" />
+            <Utensils className="h-4 w-4 text-[#C84B31]" />
           </span>
           DineOS
         </Link>
 
         <div className="max-w-md space-y-5">
-          <span className="inline-block rounded border border-[#3A3F3B] px-3 py-1 text-xs font-semibold text-[#C76E4A]">
+          <span className="inline-block rounded border border-[#1E293B] px-3 py-1 text-xs font-semibold text-[#C84B31]">
             2-Minute Onboarding
           </span>
           <h1 className="font-serif text-4xl font-semibold leading-tight text-white">
             Launch your restaurant operating system.
           </h1>
-          <ul className="space-y-2.5 text-sm text-[#E9E5DC]">
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#32845B]" /> Instant isolated tenant workspace &amp; primary branch</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#32845B]" /> Downloadable live table QR codes &amp; shared carts</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#32845B]" /> Separate staff portals for Waiter, Kitchen &amp; Cashier</li>
+          <ul className="space-y-2.5 text-sm text-[#E4DFD5]">
+            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#059669]" /> Instant isolated tenant workspace &amp; primary branch</li>
+            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#059669]" /> Downloadable live table QR codes &amp; shared carts</li>
+            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#059669]" /> Separate staff portals for Waiter, Kitchen &amp; Cashier</li>
           </ul>
+          <div className="rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-xs text-[#E4DFD5]">
+            <strong className="text-white">DineOS All-Access:</strong> ₹1,499/- for first month &amp; onboarding, then ₹999/month.
+          </div>
         </div>
 
-        <p className="text-xs text-[#87968A]">A Product of Techmasters Innovations Pvt Ltd</p>
+        <p className="text-xs text-[#94A3B8]">A Product of Techmasters Innovations Pvt Ltd</p>
       </div>
 
       <div className="flex flex-col justify-between px-6 py-10">
         <div className="mx-auto w-full max-w-lg my-auto">
           <div className="mb-6">
-            <h2 className="font-serif text-3xl font-semibold text-[#202321]">Create Restaurant Account</h2>
-            <p className="mt-1 text-sm text-[#747A75]">Set up your Owner account and primary branch</p>
+            <h2 className="font-serif text-3xl font-semibold text-[#171614]">Create Restaurant Account</h2>
+            <p className="mt-1 text-sm text-[#615D56]">Set up your Owner account and primary branch</p>
           </div>
 
           <Card className="p-6">
@@ -95,18 +98,18 @@ export default function GetStartedPage() {
                   <input
                     {...register("restaurant_name")}
                     placeholder="Cafe Aroma"
-                    className="h-10 w-full rounded-md border border-[#D5CFC4] bg-white px-3 text-sm focus:border-[#566B52] focus:outline-none"
+                    className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
                   />
-                  {errors.restaurant_name && <p className="mt-1 text-xs text-[#C6534B]">{errors.restaurant_name.message}</p>}
+                  {errors.restaurant_name && <p className="mt-1 text-xs text-[#DC2626]">{errors.restaurant_name.message}</p>}
                 </div>
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold">Primary Branch</label>
                   <input
                     {...register("branch_name")}
-                    className="h-10 w-full rounded-md border border-[#D5CFC4] bg-white px-3 text-sm focus:border-[#566B52] focus:outline-none"
+                    className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
                   />
-                  {errors.branch_name && <p className="mt-1 text-xs text-[#C6534B]">{errors.branch_name.message}</p>}
+                  {errors.branch_name && <p className="mt-1 text-xs text-[#DC2626]">{errors.branch_name.message}</p>}
                 </div>
               </div>
 
@@ -116,7 +119,7 @@ export default function GetStartedPage() {
                   <input
                     {...register("branch_city")}
                     placeholder="Bengaluru"
-                    className="h-10 w-full rounded-md border border-[#D5CFC4] bg-white px-3 text-sm focus:border-[#566B52] focus:outline-none"
+                    className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
                   />
                 </div>
 
@@ -125,9 +128,9 @@ export default function GetStartedPage() {
                   <input
                     {...register("owner_name")}
                     placeholder="Aarav Mehta"
-                    className="h-10 w-full rounded-md border border-[#D5CFC4] bg-white px-3 text-sm focus:border-[#566B52] focus:outline-none"
+                    className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
                   />
-                  {errors.owner_name && <p className="mt-1 text-xs text-[#C6534B]">{errors.owner_name.message}</p>}
+                  {errors.owner_name && <p className="mt-1 text-xs text-[#DC2626]">{errors.owner_name.message}</p>}
                 </div>
               </div>
 
@@ -138,9 +141,9 @@ export default function GetStartedPage() {
                     type="email"
                     {...register("owner_email")}
                     placeholder="owner@cafearoma.in"
-                    className="h-10 w-full rounded-md border border-[#D5CFC4] bg-white px-3 text-sm focus:border-[#566B52] focus:outline-none"
+                    className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
                   />
-                  {errors.owner_email && <p className="mt-1 text-xs text-[#C6534B]">{errors.owner_email.message}</p>}
+                  {errors.owner_email && <p className="mt-1 text-xs text-[#DC2626]">{errors.owner_email.message}</p>}
                 </div>
 
                 <div>
@@ -149,9 +152,9 @@ export default function GetStartedPage() {
                     type="password"
                     {...register("password")}
                     placeholder="Min 8 characters"
-                    className="h-10 w-full rounded-md border border-[#D5CFC4] bg-white px-3 text-sm focus:border-[#566B52] focus:outline-none"
+                    className="h-10 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
                   />
-                  {errors.password && <p className="mt-1 text-xs text-[#C6534B]">{errors.password.message}</p>}
+                  {errors.password && <p className="mt-1 text-xs text-[#DC2626]">{errors.password.message}</p>}
                 </div>
               </div>
 
@@ -160,9 +163,9 @@ export default function GetStartedPage() {
               </Button>
             </form>
 
-            <p className="mt-5 text-center text-xs text-[#747A75]">
+            <p className="mt-5 text-center text-xs text-[#615D56]">
               Already registered?{" "}
-              <Link href="/login" className="font-semibold text-[#C76E4A] hover:underline">
+              <Link href="/login" className="font-semibold text-[#C84B31] hover:underline">
                 Sign in
               </Link>
             </p>

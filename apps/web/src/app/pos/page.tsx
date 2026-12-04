@@ -106,16 +106,16 @@ export default function POSPage() {
 
   return (
     <PortalGuard allowedRoles={["CASHIER"]} portalName="Cashier & POS Portal" loginPath="/pos/login">
-    <div className="min-h-screen bg-[#F8F6F1] text-[#202321]">
-      <header className="border-b border-[#323633] bg-[#202321] px-6 py-4 text-white">
+    <div className="min-h-screen bg-[#F7F4EE] text-[#171614]">
+      <header className="border-b border-[#1E293B] bg-[#171614] px-6 py-4 text-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-md bg-[#2E332F]">
-              <Receipt className="h-4 w-4 text-[#C76E4A]" />
+              <Receipt className="h-4 w-4 text-[#C84B31]" />
             </span>
             <div>
               <h1 className="text-base font-bold">DineOS Cashier &amp; POS Terminal</h1>
-              <p className="text-xs text-[#87968A]">
+              <p className="text-xs text-[#94A3B8]">
                 {user?.full_name} • Net Collected Today: <strong className="text-white tabular-nums">₹{(reportQuery.data?.net_revenue ?? 0).toFixed(2)}</strong>
               </p>
             </div>
@@ -145,15 +145,15 @@ export default function POSPage() {
                     }}
                     className={`w-full rounded-md border p-3 text-left transition-colors ${
                       activeSession?.session_id === s.session_id
-                        ? "border-[#C76E4A] bg-[#F8F6F1]"
-                        : "border-[#E9E5DC] bg-white hover:bg-[#F8F6F1]"
+                        ? "border-[#C84B31] bg-[#F7F4EE]"
+                        : "border-[#E4DFD5] bg-white hover:bg-[#F7F4EE]"
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <strong>Table {s.table_number}</strong>
                       <Badge tone={s.status === "BILL_REQUESTED" ? "warning" : "neutral"}>{s.status}</Badge>
                     </div>
-                    <div className="mt-1 text-xs text-[#747A75] tabular-nums">
+                    <div className="mt-1 text-xs text-[#615D56] tabular-nums">
                       {s.order_count} orders • Subtotal ₹{s.subtotal_amount.toFixed(2)}
                     </div>
                   </button>
@@ -164,7 +164,7 @@ export default function POSPage() {
 
           <Card>
             <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2"><Receipt className="h-5 w-5 text-[#C76E4A]" /><h2 className="text-base font-semibold">Itemized GST Bill</h2></div>
+              <div className="flex items-center gap-2"><Receipt className="h-5 w-5 text-[#C84B31]" /><h2 className="text-base font-semibold">Itemized GST Bill</h2></div>
               {inv && <Button variant="outline" size="sm" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>}
             </div>
 
@@ -172,7 +172,7 @@ export default function POSPage() {
               <EmptyState title="Select a table" description="Choose an open table session on the left." />
             ) : !inv ? (
               <div className="space-y-4">
-                <p className="text-sm text-[#747A75]">
+                <p className="text-sm text-[#615D56]">
                   Table <strong>{activeSession.table_number}</strong> has {activeSession.order_count} orders totaling{" "}
                   <strong className="tabular-nums">₹{activeSession.subtotal_amount.toFixed(2)}</strong> before GST.
                 </p>
@@ -184,7 +184,7 @@ export default function POSPage() {
                     step="0.01"
                     value={discount}
                     onChange={(e) => setDiscount(e.target.value)}
-                    className="h-9 w-full rounded-md border border-[#D5CFC4] px-3 text-sm"
+                    className="h-9 w-full rounded-md border border-[#CBD5E1] px-3 text-sm"
                   />
                 </div>
                 <Button className="w-full" loading={generateInvoice.isPending} onClick={() => generateInvoice.mutate(activeSession.session_id)}>
@@ -193,11 +193,11 @@ export default function POSPage() {
               </div>
             ) : (
               <div>
-                <div className="mb-2 flex justify-between font-mono text-xs text-[#747A75]">
+                <div className="mb-2 flex justify-between font-mono text-xs text-[#615D56]">
                   <span>{inv.invoice_number}</span>
                   <Badge tone={inv.payment_status === "PAID" ? "success" : "warning"}>{inv.payment_status}</Badge>
                 </div>
-                <div className="max-h-56 divide-y divide-[#E9E5DC] overflow-y-auto text-sm">
+                <div className="max-h-56 divide-y divide-[#E4DFD5] overflow-y-auto text-sm">
                   {inv.line_items.map((it, idx) => (
                     <div key={idx} className="flex justify-between py-2">
                       <span>{it.quantity}x {it.item_name}</span>
@@ -205,11 +205,11 @@ export default function POSPage() {
                     </div>
                   ))}
                 </div>
-                <div className="mt-3 space-y-1 border-t border-[#E9E5DC] pt-3 text-sm tabular-nums">
+                <div className="mt-3 space-y-1 border-t border-[#E4DFD5] pt-3 text-sm tabular-nums">
                   <div className="flex justify-between"><span>Subtotal</span><span>₹{inv.subtotal_amount.toFixed(2)}</span></div>
-                  <div className="flex justify-between text-[#747A75]"><span>CGST (2.5%) + SGST (2.5%)</span><span>₹{(inv.cgst_amount + inv.sgst_amount).toFixed(2)}</span></div>
+                  <div className="flex justify-between text-[#615D56]"><span>CGST (2.5%) + SGST (2.5%)</span><span>₹{(inv.cgst_amount + inv.sgst_amount).toFixed(2)}</span></div>
                   <div className="flex justify-between font-bold text-base"><span>Grand Total</span><span>₹{inv.total_amount.toFixed(2)}</span></div>
-                  <div className="flex justify-between text-[#C76E4A] font-semibold"><span>Balance Due</span><span>₹{inv.balance_due.toFixed(2)}</span></div>
+                  <div className="flex justify-between text-[#C84B31] font-semibold"><span>Balance Due</span><span>₹{inv.balance_due.toFixed(2)}</span></div>
                 </div>
               </div>
             )}
@@ -239,7 +239,7 @@ export default function POSPage() {
                     step="0.01"
                     value={payAmount}
                     onChange={(e) => setPayAmount(e.target.value)}
-                    className="h-10 w-full rounded-md border border-[#D5CFC4] px-3 text-sm tabular-nums"
+                    className="h-10 w-full rounded-md border border-[#CBD5E1] px-3 text-sm tabular-nums"
                   />
                 </div>
                 <Button

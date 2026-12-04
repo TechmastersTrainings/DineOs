@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 import qrcode
 import qrcode.image.svg
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,7 +22,7 @@ from app.models.collaborative import (
     TableSessionGuest,
     TableSessionPayment,
 )
-from app.models.foundation import Branch, Restaurant, User
+from app.models.foundation import Branch, Restaurant, Role, Staff, User
 from app.models.operations import KitchenTicket, ServiceRequest
 from app.models.ordering import (
     DiningTable,
@@ -37,6 +37,22 @@ from app.modules.realtime.hub import hub
 
 router = APIRouter(prefix="/waiter", tags=["Waiter & Service Requests"])
 GST_RATE = Decimal("0.05")
+
+
+class TransferTableRequest(BaseModel):
+    target_waiter_id: uuid.UUID
+
+
+async def _ensure_table_unlocked_or_owned(
+    db: AsyncSession, table: DiningTable, waiter_user_id: uuid.UUID
+) -> None:
+    if table.assigned_waiter_id and table.assigned_waiter_id != waiter_user_id:
+        owner = (await db.execute(select(User).where(User.id == table.assigned_waiter_id))).scalar_one_or_none()
+        owner_name = owner.full_name if owner else "another waiter"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This table is locked to {owner_name}. You can't take this for now.",
+        )
 
 
 class WaiterCartItemPatch(BaseModel):
@@ -139,11 +155,31 @@ async def get_waiter_overview(
         )
     ).scalars().all()
 
+    waiter_rows = (
+        await db.execute(
+            select(User, Staff)
+            .join(Staff, Staff.user_id == User.id)
+            .join(Role, Staff.role_id == Role.id)
+            .where(
+                Staff.restaurant_id == ctx.restaurant_id,
+                Staff.deleted_at.is_(None),
+                Staff.is_active.is_(True),
+                Role.name == "WAITER",
+            )
+            .order_by(User.full_name.asc())
+        )
+    ).all()
+    waiter_name_map = {u.id: u.full_name for u, _st in waiter_rows}
+
     ready_orders = (
         await db.execute(
             select(Order, DiningTable)
             .join(DiningTable, Order.table_id == DiningTable.id)
-            .where(Order.restaurant_id == ctx.restaurant_id, Order.status == "READY")
+            .where(
+                Order.restaurant_id == ctx.restaurant_id,
+                Order.status == "READY",
+                or_(DiningTable.assigned_waiter_id == ctx.user_id, DiningTable.assigned_waiter_id.is_(None)),
+            )
             .order_by(Order.updated_at.asc())
         )
     ).all()
@@ -155,6 +191,7 @@ async def get_waiter_overview(
             .where(
                 ServiceRequest.restaurant_id == ctx.restaurant_id,
                 ServiceRequest.status.in_(["OPEN", "ACKNOWLEDGED"]),
+                or_(ServiceRequest.assigned_waiter_id == ctx.user_id, ServiceRequest.assigned_waiter_id.is_(None)),
             )
             .order_by(ServiceRequest.created_at.asc())
         )
@@ -191,6 +228,10 @@ async def get_waiter_overview(
                 "table_number": t.table_number,
                 "zone": t.zone,
                 "status": t.status,
+                "assigned_waiter_id": t.assigned_waiter_id,
+                "assigned_waiter_name": waiter_name_map.get(t.assigned_waiter_id) if t.assigned_waiter_id else None,
+                "previous_waiter_name": t.previous_waiter_name,
+                "is_locked_by_other": bool(t.assigned_waiter_id and t.assigned_waiter_id != ctx.user_id),
                 "session_id": sess.id if sess else None,
                 "session_status": sess.status if sess else None,
                 "guests": list(guests),
@@ -228,6 +269,10 @@ async def get_waiter_overview(
             "bill_requests": sum(1 for r, _ in open_requests if r.request_type == "BILL_REQUEST"),
         },
         "tables": table_cards,
+        "available_waiters": [
+            {"id": u.id, "full_name": u.full_name, "staff_code": st.staff_code}
+            for u, st in waiter_rows
+        ],
         "ready_orders": [
             {
                 "order_id": o.id,
@@ -280,10 +325,23 @@ async def get_table_detail(
             )
         ).scalars().all()
 
+    assigned_waiter = (
+        (await db.execute(select(User).where(User.id == table.assigned_waiter_id))).scalar_one_or_none()
+        if table.assigned_waiter_id
+        else None
+    )
     return {
         "restaurant_name": restaurant.name,
         "branch_name": branch.name,
-        "table": {"id": table.id, "table_number": table.table_number, "zone": table.zone, "status": table.status},
+        "table": {
+            "id": table.id,
+            "table_number": table.table_number,
+            "zone": table.zone,
+            "status": table.status,
+            "assigned_waiter_id": table.assigned_waiter_id,
+            "assigned_waiter_name": assigned_waiter.full_name if assigned_waiter else None,
+            "previous_waiter_name": table.previous_waiter_name,
+        },
         "session": {"id": sess.id, "status": sess.status} if sess else None,
         "guests": [
             {"id": g.id, "guest_name": g.guest_name, "whatsapp_number": g.whatsapp_number, "is_host": g.is_host}
@@ -313,6 +371,7 @@ async def waiter_modify_cart_item(
     db: AsyncSession = Depends(get_db),
 ):
     table, sess, cart = await _get_active_session_and_cart(db, ctx.restaurant_id, table_id)
+    await _ensure_table_unlocked_or_owned(db, table, ctx.user_id)
     if not sess or not cart:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active cart for table")
 
@@ -364,6 +423,7 @@ async def waiter_add_cart_item(
     db: AsyncSession = Depends(get_db),
 ):
     table, sess, cart = await _get_active_session_and_cart(db, ctx.restaurant_id, table_id)
+    await _ensure_table_unlocked_or_owned(db, table, ctx.user_id)
     if not sess or not cart:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active session for table")
 
@@ -407,6 +467,7 @@ async def submit_cart_to_kitchen(
     db: AsyncSession = Depends(get_db),
 ):
     table, sess, cart = await _get_active_session_and_cart(db, ctx.restaurant_id, table_id)
+    await _ensure_table_unlocked_or_owned(db, table, ctx.user_id)
     if not sess or not cart:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active cart to submit")
 
@@ -731,6 +792,8 @@ async def waiter_collect_payment_and_generate_bill(
     sess.status = "CLOSED"
     sess.closed_at = datetime.now(UTC)
     table.status = "AVAILABLE"
+    table.assigned_waiter_id = None
+    table.previous_waiter_name = None
 
     await record_audit_log(
         db,
@@ -782,12 +845,15 @@ async def waiter_reset_table(
     db: AsyncSession = Depends(get_db),
 ):
     table, sess, _ = await _get_active_session_and_cart(db, ctx.restaurant_id, table_id)
+    await _ensure_table_unlocked_or_owned(db, table, ctx.user_id)
     closed_session_id = None
     if sess:
         closed_session_id = sess.id
         sess.status = "CLOSED"
         sess.closed_at = datetime.now(UTC)
     table.status = "AVAILABLE"
+    table.assigned_waiter_id = None
+    table.previous_waiter_name = None
 
     await record_audit_log(
         db,
@@ -803,3 +869,181 @@ async def waiter_reset_table(
         await hub.broadcast_session(closed_session_id, "table.session.closed", {"reason": "reset"})
     await hub.broadcast(ctx.restaurant_id, table.branch_id, "table.updated", {"table_id": str(table.id)})
     return {"status": "reset", "table_id": str(table.id), "table_number": table.table_number}
+
+
+@router.post("/tables/{table_id}/claim")
+async def waiter_claim_table(
+    table_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
+    db: AsyncSession = Depends(get_db),
+):
+    table = await db.scalar(
+        select(DiningTable).where(
+            DiningTable.id == table_id,
+            DiningTable.restaurant_id == ctx.restaurant_id,
+        )
+    )
+    if not table:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
+
+    await _ensure_table_unlocked_or_owned(db, table, ctx.user_id)
+
+    table.assigned_waiter_id = ctx.user_id
+    table.previous_waiter_name = None
+
+    open_reqs = (
+        await db.scalars(
+            select(ServiceRequest).where(
+                ServiceRequest.table_id == table.id,
+                ServiceRequest.restaurant_id == ctx.restaurant_id,
+                ServiceRequest.status.in_(["OPEN", "ACKNOWLEDGED"]),
+                ServiceRequest.assigned_waiter_id.is_(None),
+            )
+        )
+    ).all()
+    for req in open_reqs:
+        req.assigned_waiter_id = ctx.user_id
+
+    waiter_user = await db.scalar(select(User).where(User.id == ctx.user_id))
+    waiter_name = waiter_user.full_name if waiter_user else "Waiter"
+
+    await record_audit_log(
+        db,
+        restaurant_id=ctx.restaurant_id,
+        actor_user_id=ctx.user_id,
+        action="WAITER_TABLE_CLAIMED",
+        resource_type="dining_table",
+        resource_id=str(table.id),
+        metadata={"table_number": table.table_number, "waiter_name": waiter_name},
+    )
+    await db.commit()
+
+    active_sess = await db.scalar(
+        select(TableSession).where(
+            TableSession.table_id == table.id,
+            TableSession.restaurant_id == ctx.restaurant_id,
+            TableSession.status == "ACTIVE",
+        )
+    )
+    if active_sess:
+        await hub.broadcast_session(
+            active_sess.id,
+            "table.session.updated",
+            {"table_id": str(table.id), "assigned_waiter_name": waiter_name},
+        )
+    await hub.broadcast(ctx.restaurant_id, table.branch_id, "table.updated", {"table_id": str(table.id)})
+    return {
+        "status": "claimed",
+        "table_id": str(table.id),
+        "assigned_waiter_id": str(ctx.user_id),
+        "assigned_waiter_name": waiter_name,
+    }
+
+
+@router.post("/tables/{table_id}/transfer")
+async def waiter_transfer_table(
+    table_id: uuid.UUID,
+    payload: TransferTableRequest,
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
+    db: AsyncSession = Depends(get_db),
+):
+    table = await db.scalar(
+        select(DiningTable).where(
+            DiningTable.id == table_id,
+            DiningTable.restaurant_id == ctx.restaurant_id,
+        )
+    )
+    if not table:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
+
+    if table.assigned_waiter_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Table is not currently locked to any waiter.",
+        )
+    await _ensure_table_unlocked_or_owned(db, table, ctx.user_id)
+
+    if payload.target_waiter_id == ctx.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Table is already assigned to you.",
+        )
+
+    target_waiter = await db.scalar(
+        select(User)
+        .join(Staff, Staff.user_id == User.id)
+        .join(Role, Role.id == Staff.role_id)
+        .where(
+            User.id == payload.target_waiter_id,
+            Staff.restaurant_id == ctx.restaurant_id,
+            Staff.is_active == True,  # noqa: E712
+            User.is_active == True,  # noqa: E712
+            Role.name == "WAITER",
+        )
+    )
+    if not target_waiter:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target waiter not found or inactive.",
+        )
+
+    current_user = await db.scalar(select(User).where(User.id == ctx.user_id))
+    previous_name = current_user.full_name if current_user else "Previous Waiter"
+
+    table.previous_waiter_name = previous_name
+    table.assigned_waiter_id = target_waiter.id
+
+    open_reqs = (
+        await db.scalars(
+            select(ServiceRequest).where(
+                ServiceRequest.table_id == table.id,
+                ServiceRequest.restaurant_id == ctx.restaurant_id,
+                ServiceRequest.status.in_(["OPEN", "ACKNOWLEDGED"]),
+            )
+        )
+    ).all()
+    for req in open_reqs:
+        req.assigned_waiter_id = target_waiter.id
+
+    await record_audit_log(
+        db,
+        restaurant_id=ctx.restaurant_id,
+        actor_user_id=ctx.user_id,
+        action="WAITER_TABLE_TRANSFERRED",
+        resource_type="dining_table",
+        resource_id=str(table.id),
+        metadata={
+            "table_number": table.table_number,
+            "from_waiter_id": str(ctx.user_id),
+            "from_waiter_name": previous_name,
+            "to_waiter_id": str(target_waiter.id),
+            "to_waiter_name": target_waiter.full_name,
+        },
+    )
+    await db.commit()
+
+    active_sess = await db.scalar(
+        select(TableSession).where(
+            TableSession.table_id == table.id,
+            TableSession.restaurant_id == ctx.restaurant_id,
+            TableSession.status == "ACTIVE",
+        )
+    )
+    if active_sess:
+        await hub.broadcast_session(
+            active_sess.id,
+            "table.session.updated",
+            {
+                "table_id": str(table.id),
+                "assigned_waiter_name": target_waiter.full_name,
+                "previous_waiter_name": previous_name,
+            },
+        )
+    await hub.broadcast(ctx.restaurant_id, table.branch_id, "table.updated", {"table_id": str(table.id)})
+    return {
+        "status": "transferred",
+        "table_id": str(table.id),
+        "assigned_waiter_id": str(target_waiter.id),
+        "assigned_waiter_name": target_waiter.full_name,
+        "previous_waiter_name": previous_name,
+    }
