@@ -3,11 +3,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.core.config import get_settings
 from app.core.database import Base, async_session_factory, engine
+from app.core.security import hash_password
 import app.models  # noqa: F401
+from app.models.foundation import User
 from app.modules.governance.service import backfill_existing_codes, report_system_incident
 from app.modules.analytics.router import router as analytics_router
 from app.modules.auth.router import router as auth_router
@@ -54,6 +56,29 @@ async def lifespan(_app: FastAPI):
                     pass
         async with async_session_factory() as db:
             await backfill_existing_codes(db)
+
+    if settings.super_admin_email and settings.super_admin_password:
+        try:
+            async with async_session_factory() as db:
+                email = settings.super_admin_email.strip().lower()
+                existing_sa = await db.scalar(select(User).where(User.email == email))
+                if not existing_sa:
+                    db.add(
+                        User(
+                            email=email,
+                            full_name="Techmasters Super Admin",
+                            password_hash=hash_password(settings.super_admin_password),
+                            is_super_admin=True,
+                            is_active=True,
+                        )
+                    )
+                    await db.commit()
+                elif not existing_sa.is_super_admin:
+                    existing_sa.is_super_admin = True
+                    existing_sa.is_active = True
+                    await db.commit()
+        except Exception:
+            pass
     yield
 
 
