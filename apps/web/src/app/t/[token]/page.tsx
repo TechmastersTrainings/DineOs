@@ -146,7 +146,7 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
   const qrQuery = useQuery({
     queryKey: ["qr-portal", token],
     queryFn: () => apiFetch<QRContext>(`/public/qr/${token}`),
-    refetchInterval: 6_000,
+    refetchInterval: 25_000,
   });
 
   const sessionId = qrQuery.data?.session.id;
@@ -175,6 +175,7 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
     if (!sessionId || !guestToken) return;
     const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws";
     const ws = new WebSocket(`${wsBase}/sessions/${sessionId}?guest_token=${encodeURIComponent(guestToken)}`);
+    let timer: ReturnType<typeof setTimeout> | null = null;
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
@@ -190,9 +191,15 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
       } catch {
         // ignore non-JSON frames
       }
-      queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
+      }, 250);
     };
-    return () => ws.close();
+    return () => {
+      if (timer) clearTimeout(timer);
+      ws.close();
+    };
   }, [sessionId, guestToken, token, queryClient]);
 
   const joinSession = useMutation({
@@ -252,7 +259,36 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
         headers: guestToken ? { "X-Guest-Token": guestToken } : {},
         body: JSON.stringify({ quantity }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["qr-portal", token] }),
+    onMutate: async ({ itemId, quantity }) => {
+      await queryClient.cancelQueries({ queryKey: ["qr-portal", token] });
+      const prev = queryClient.getQueryData<QRContext>(["qr-portal", token]);
+      if (prev) {
+        const nextItems = prev.shared_cart.items
+          .map((it) =>
+            it.id === itemId
+              ? { ...it, quantity, line_total: Number((it.unit_price * quantity).toFixed(2)) }
+              : it
+          )
+          .filter((it) => it.quantity > 0);
+        const subtotal = nextItems.reduce((sum, it) => sum + it.line_total, 0);
+        const itemCount = nextItems.reduce((sum, it) => sum + it.quantity, 0);
+        queryClient.setQueryData<QRContext>(["qr-portal", token], {
+          ...prev,
+          shared_cart: {
+            ...prev.shared_cart,
+            items: nextItems,
+            item_count: itemCount,
+            subtotal_amount: Number(subtotal.toFixed(2)),
+            total_amount: Number((subtotal * 1.05).toFixed(2)),
+          },
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["qr-portal", token], ctx.prev);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["qr-portal", token] }),
   });
 
   const callService = useMutation({

@@ -187,27 +187,34 @@ export default function WaiterPage() {
     queryKey: ["waiter-overview"],
     queryFn: () => apiFetch<WaiterOverview>("/waiter/overview"),
     enabled: Boolean(user),
-    refetchInterval: 6_000,
+    refetchInterval: 20_000,
   });
 
   const detailQuery = useQuery({
     queryKey: ["waiter-table-detail", selectedTableId],
     queryFn: () => apiFetch<TableDetail>(`/waiter/tables/${selectedTableId}`),
     enabled: Boolean(user && selectedTableId),
-    refetchInterval: 5_000,
+    refetchInterval: 15_000,
   });
 
   useEffect(() => {
     if (!accessToken || !user?.branch_ids?.[0]) return;
     const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws";
     const ws = new WebSocket(`${wsBase}/branches/${user.branch_ids[0]}?token=${encodeURIComponent(accessToken)}`);
+    let timer: ReturnType<typeof setTimeout> | null = null;
     ws.onmessage = () => {
-      queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
-      if (selectedTableId) {
-        queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableId] });
-      }
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
+        if (selectedTableId) {
+          queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableId] });
+        }
+      }, 250);
     };
-    return () => ws.close();
+    return () => {
+      if (timer) clearTimeout(timer);
+      ws.close();
+    };
   }, [accessToken, user?.branch_ids, selectedTableId, queryClient]);
 
   const modifyCartItem = useMutation({
@@ -216,7 +223,39 @@ export default function WaiterPage() {
         method: "PATCH",
         body: JSON.stringify({ quantity }),
       }),
-    onSuccess: () => {
+    onMutate: async ({ itemId, quantity }) => {
+      if (!selectedTableId) return;
+      await queryClient.cancelQueries({ queryKey: ["waiter-table-detail", selectedTableId] });
+      const prev = queryClient.getQueryData<TableDetail>(["waiter-table-detail", selectedTableId]);
+      if (prev && prev.shared_cart) {
+        const nextItems = prev.shared_cart.items
+          .map((it) =>
+            it.id === itemId
+              ? { ...it, quantity, line_total: Number((it.unit_price * quantity).toFixed(2)) }
+              : it
+          )
+          .filter((it) => it.quantity > 0);
+        const subtotal = nextItems.reduce((sum, it) => sum + it.line_total, 0);
+        const itemCount = nextItems.reduce((sum, it) => sum + it.quantity, 0);
+        queryClient.setQueryData<TableDetail>(["waiter-table-detail", selectedTableId], {
+          ...prev,
+          shared_cart: {
+            ...prev.shared_cart,
+            items: nextItems,
+            item_count: itemCount,
+            subtotal_amount: Number(subtotal.toFixed(2)),
+            total_amount: Number((subtotal * 1.05).toFixed(2)),
+          },
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev && selectedTableId) {
+        queryClient.setQueryData(["waiter-table-detail", selectedTableId], ctx.prev);
+      }
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableId] });
       queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
     },
@@ -269,17 +308,59 @@ export default function WaiterPage() {
 
   const acknowledgeReq = useMutation({
     mutationFn: (id: string) => apiFetch(`/waiter/requests/${id}/acknowledge`, { method: "POST" }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["waiter-overview"] }),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ["waiter-overview"] });
+      const prev = queryClient.getQueryData<WaiterOverview>(["waiter-overview"]);
+      if (prev) {
+        queryClient.setQueryData<WaiterOverview>(["waiter-overview"], {
+          ...prev,
+          service_requests: prev.service_requests.map((r) => (r.id === id ? { ...r, status: "ACKNOWLEDGED" } : r)),
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["waiter-overview"], ctx.prev);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["waiter-overview"] }),
   });
 
   const resolveReq = useMutation({
     mutationFn: (id: string) => apiFetch(`/waiter/requests/${id}/resolve`, { method: "POST" }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["waiter-overview"] }),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ["waiter-overview"] });
+      const prev = queryClient.getQueryData<WaiterOverview>(["waiter-overview"]);
+      if (prev) {
+        queryClient.setQueryData<WaiterOverview>(["waiter-overview"], {
+          ...prev,
+          service_requests: prev.service_requests.filter((r) => r.id !== id),
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["waiter-overview"], ctx.prev);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["waiter-overview"] }),
   });
 
   const markServed = useMutation({
     mutationFn: (orderId: string) => apiFetch(`/waiter/orders/${orderId}/served`, { method: "POST" }),
-    onSuccess: () => {
+    onMutate: async (orderId) => {
+      await queryClient.cancelQueries({ queryKey: ["waiter-overview"] });
+      const prev = queryClient.getQueryData<WaiterOverview>(["waiter-overview"]);
+      if (prev) {
+        queryClient.setQueryData<WaiterOverview>(["waiter-overview"], {
+          ...prev,
+          ready_orders: prev.ready_orders.filter((o) => o.id !== orderId),
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["waiter-overview"], ctx.prev);
+    },
+    onSettled: () => {
       setNotice({ type: "success", message: "Order marked Served." });
       queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
     },

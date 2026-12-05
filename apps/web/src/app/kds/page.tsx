@@ -52,7 +52,7 @@ export default function KDSPage() {
     queryKey: ["kds-tickets"],
     queryFn: () => apiFetch<KDSTicket[]>("/kds/tickets"),
     enabled: Boolean(user),
-    refetchInterval: 8_000,
+    refetchInterval: 20_000,
   });
 
   useEffect(() => {
@@ -64,12 +64,19 @@ export default function KDSPage() {
     if (!accessToken || !user?.branch_ids?.[0]) return;
     const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8000/ws";
     const ws = new WebSocket(`${wsBase}/branches/${user.branch_ids[0]}?token=${encodeURIComponent(accessToken)}`);
+    let timer: ReturnType<typeof setTimeout> | null = null;
     ws.onopen = () => setWsConnected(true);
     ws.onclose = () => setWsConnected(false);
     ws.onmessage = () => {
-      queryClient.invalidateQueries({ queryKey: ["kds-tickets"] });
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ["kds-tickets"] });
+      }, 250);
     };
-    return () => ws.close();
+    return () => {
+      if (timer) clearTimeout(timer);
+      ws.close();
+    };
   }, [accessToken, user?.branch_ids, queryClient]);
 
   const transition = useMutation({
@@ -78,7 +85,23 @@ export default function KDSPage() {
         method: "POST",
         body: JSON.stringify({ to_status: toStatus }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["kds-tickets"] }),
+    onMutate: async ({ orderId, toStatus }) => {
+      await queryClient.cancelQueries({ queryKey: ["kds-tickets"] });
+      const prev = queryClient.getQueryData<KDSTicket[]>(["kds-tickets"]);
+      if (prev) {
+        queryClient.setQueryData<KDSTicket[]>(
+          ["kds-tickets"],
+          toStatus === "READY"
+            ? prev.filter((t) => t.order_id !== orderId)
+            : prev.map((t) => (t.order_id === orderId ? { ...t, status: toStatus as KDSTicket["status"] } : t))
+        );
+      }
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["kds-tickets"], ctx.prev);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["kds-tickets"] }),
   });
 
   const handleLogout = async () => {

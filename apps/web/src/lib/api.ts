@@ -2,6 +2,34 @@ import { useAuthStore } from "@/stores/auth";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = fetch(`${API_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    })
+      .then(async (refreshRes) => {
+        if (!refreshRes.ok) {
+          useAuthStore.getState().clearSession();
+          return null;
+        }
+        const data = await refreshRes.json();
+        useAuthStore.getState().setSession(data.access_token, data);
+        return data.access_token as string;
+      })
+      .catch(() => {
+        useAuthStore.getState().clearSession();
+        return null;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = useAuthStore.getState().accessToken;
   const headers = new Headers(init.headers);
@@ -19,17 +47,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   });
 
   if (res.status === 401 && !path.startsWith("/auth/")) {
-    const refreshRes = await fetch(`${API_URL}/auth/refresh`, {
-      method: "POST",
-      credentials: "include",
-    });
-    if (refreshRes.ok) {
-      const data = await refreshRes.json();
-      useAuthStore.getState().setSession(data.access_token, data);
-      headers.set("Authorization", `Bearer ${data.access_token}`);
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      headers.set("Authorization", `Bearer ${newToken}`);
       res = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: "include" });
-    } else {
-      useAuthStore.getState().clearSession();
     }
   }
 

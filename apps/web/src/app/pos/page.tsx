@@ -53,7 +53,7 @@ export default function POSPage() {
     queryKey: ["pos-sessions"],
     queryFn: () => apiFetch<OpenSession[]>("/billing/open-sessions"),
     enabled: Boolean(user),
-    refetchInterval: 8_000,
+    refetchInterval: 20_000,
   });
 
   const reportQuery = useQuery({
