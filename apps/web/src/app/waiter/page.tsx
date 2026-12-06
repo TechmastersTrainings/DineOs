@@ -370,24 +370,33 @@ export default function WaiterPage() {
   });
 
   const markServed = useMutation({
-    mutationFn: (orderId: string) => apiFetch(`/waiter/orders/${orderId}/served`, { method: "POST" }),
+    mutationFn: (orderId: string) => apiFetch(`/waiter/orders/${orderId}/serve`, { method: "POST" }),
     onMutate: async (orderId) => {
       await queryClient.cancelQueries({ queryKey: ["waiter-overview"] });
       const prev = queryClient.getQueryData<WaiterOverview>(["waiter-overview"]);
       if (prev) {
+        const nextReady = prev.ready_orders.filter((o) => (o.id || o.order_id || o.order_number) !== orderId);
         queryClient.setQueryData<WaiterOverview>(["waiter-overview"], {
           ...prev,
-          ready_orders: prev.ready_orders.filter((o) => (o.id || o.order_id) !== orderId),
+          kpis: {
+            ...prev.kpis,
+            ready_orders: nextReady.length,
+          },
+          ready_orders: nextReady,
         });
       }
       return { prev };
     },
-    onError: (_err, _id, ctx) => {
+    onSuccess: () => {
+      setNotice({ type: "success", message: "Order marked Served." });
+    },
+    onError: (err, _id, ctx) => {
       if (ctx?.prev) queryClient.setQueryData(["waiter-overview"], ctx.prev);
+      setNotice({ type: "error", message: err instanceof Error ? err.message : "Failed to mark order served" });
     },
     onSettled: () => {
-      setNotice({ type: "success", message: "Order marked Served." });
       queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["waiter-table-detail"] });
     },
   });
 
