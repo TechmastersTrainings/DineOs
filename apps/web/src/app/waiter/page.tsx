@@ -521,15 +521,14 @@ export default function WaiterPage() {
             </div>
           )}
 
-          {/* Split-Screen Floor Map (Left) + Live Table Inspector (Right) */}
-          <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr] lg:items-start">
-            <div className="space-y-5">
-              <Card className="rounded-2xl border-zinc-200 p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-700">Live Floor Map</h2>
-                  <span className="text-xs text-zinc-500">Tap any table to inspect</span>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+          {/* Full-width Floor Map + Service Requests & Ready for Pickup */}
+          <div className="space-y-5">
+            <Card className="rounded-2xl border-zinc-200 p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-700">Live Floor Map</h2>
+                <span className="text-xs text-zinc-500">Tap any table to inspect</span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5">
                   {data?.tables.map((t) => {
                     const hasCart = t.pending_cart_items > 0;
                     const selected = selectedTableId === t.id;
@@ -667,18 +666,38 @@ export default function WaiterPage() {
                   )}
                 </Card>
               </div>
-            </div>
+          </div>
+        </main>
 
-            {/* Right Column: Live Table Inspector */}
-            <div className="lg:sticky lg:top-20">
-              <Card className="rounded-2xl border-zinc-200 p-5">
-                {!selectedTableId || !detail ? (
-                  <EmptyState
-                    title="Select a Table"
-                    description="Click any table on the floor map to review its shared cart, fire orders to kitchen, collect UPI/Cash payment, or reset the table."
-                  />
+        {/* Table Inspector Popup Modal */}
+        <AnimatePresence>
+          {selectedTableId && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedTableId(null)}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+            >
+              <motion.div
+                initial={{ scale: 0.96, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.96, opacity: 0 }}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+              >
+                {!detail ? (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+                      <div className="h-5 w-48 animate-pulse rounded bg-zinc-200" />
+                      <button onClick={() => setSelectedTableId(null)} className="rounded-lg p-1 hover:bg-zinc-100">
+                        <X className="h-4 w-4 text-zinc-500" />
+                      </button>
+                    </div>
+                    <div className="space-y-2 py-6 text-center text-sm text-zinc-500">Loading table details...</div>
+                  </div>
                 ) : (
-                  <div className="space-y-4 animate-fade-up">
+                  <div className="space-y-4">
                     <div className="flex items-start justify-between border-b border-zinc-100 pb-3">
                       <div>
                         <h2 className="text-lg font-bold">{detail.restaurant_name} • Table {detail.table.table_number}</h2>
@@ -888,10 +907,10 @@ export default function WaiterPage() {
                     )}
                   </div>
                 )}
-              </Card>
-            </div>
-          </div>
-        </main>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Generated Bill Modal (1-Page Print, PDF Download, Guest WhatsApp Share) */}
         <AnimatePresence>
