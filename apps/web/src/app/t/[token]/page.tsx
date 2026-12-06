@@ -234,7 +234,7 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
       modifierIds?: string[];
       notes?: string | null;
     }) =>
-      apiFetch(`/public/qr/${token}/cart/items`, {
+      apiFetch<SharedCart>(`/public/qr/${token}/cart/items`, {
         method: "POST",
         headers: guestToken ? { "X-Guest-Token": guestToken } : {},
         body: JSON.stringify({
@@ -245,16 +245,81 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
           special_instructions: notes || null,
         }),
       }),
-    onSuccess: () => {
+    onMutate: async ({ menuItemId, variantId, modifierIds = [], notes }) => {
+      await queryClient.cancelQueries({ queryKey: ["qr-portal", token] });
+      const prev = queryClient.getQueryData<QRContext>(["qr-portal", token]);
+      if (prev) {
+        const menuItem = prev.menu_items.find((m) => m.id === menuItemId);
+        if (menuItem) {
+          const variant = variantId ? menuItem.variants.find((v) => v.id === variantId) : null;
+          const modDelta = modifierIds.reduce((sum, mid) => {
+            const mod = menuItem.modifiers.find((m) => m.id === mid);
+            return sum + (mod ? mod.price : 0);
+          }, 0);
+          const unitPrice = menuItem.base_price + (variant ? variant.price_delta : 0) + modDelta;
+          const actorName = guestName || "You";
+          const nextItems = [...prev.shared_cart.items];
+          const existingIdx = nextItems.findIndex(
+            (it) =>
+              it.menu_item_id === menuItemId &&
+              (it.variant_name ?? null) === (variant?.name ?? null) &&
+              (it.special_instructions ?? null) === (notes || null) &&
+              modifierIds.length === 0
+          );
+          if (existingIdx >= 0) {
+            const cur = nextItems[existingIdx];
+            const nextQty = cur.quantity + 1;
+            nextItems[existingIdx] = {
+              ...cur,
+              quantity: nextQty,
+              line_total: Number((cur.unit_price * nextQty).toFixed(2)),
+            };
+          } else {
+            nextItems.push({
+              id: `temp_${Date.now()}`,
+              menu_item_id: menuItemId,
+              item_name: menuItem.name,
+              variant_name: variant?.name ?? null,
+              quantity: 1,
+              unit_price: Number(unitPrice.toFixed(2)),
+              line_total: Number(unitPrice.toFixed(2)),
+              added_by_name: actorName,
+              special_instructions: notes || null,
+              modified_by_waiter: false,
+            });
+          }
+          const subtotal = nextItems.reduce((sum, it) => sum + it.line_total, 0);
+          const itemCount = nextItems.reduce((sum, it) => sum + it.quantity, 0);
+          queryClient.setQueryData<QRContext>(["qr-portal", token], {
+            ...prev,
+            shared_cart: {
+              ...prev.shared_cart,
+              items: nextItems,
+              item_count: itemCount,
+              subtotal_amount: Number(subtotal.toFixed(2)),
+              total_amount: Number((subtotal * 1.05).toFixed(2)),
+            },
+          });
+        }
+      }
       setCustomizing(null);
       setNotice("Added to shared table cart.");
-      queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
+      return { prev };
+    },
+    onSuccess: (serverCart) => {
+      queryClient.setQueryData<QRContext>(["qr-portal", token], (prev) =>
+        prev ? { ...prev, shared_cart: serverCart } : prev
+      );
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["qr-portal", token], ctx.prev);
+      setNotice(err instanceof Error ? err.message : "Could not add item");
     },
   });
 
   const updateCartQty = useMutation({
     mutationFn: ({ itemId, quantity }: { itemId: string; quantity: number }) =>
-      apiFetch(`/public/qr/${token}/cart/items/${itemId}`, {
+      apiFetch<SharedCart>(`/public/qr/${token}/cart/items/${itemId}`, {
         method: "PATCH",
         headers: guestToken ? { "X-Guest-Token": guestToken } : {},
         body: JSON.stringify({ quantity }),
@@ -285,25 +350,66 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
       }
       return { prev };
     },
+    onSuccess: (serverCart) => {
+      queryClient.setQueryData<QRContext>(["qr-portal", token], (prev) =>
+        prev ? { ...prev, shared_cart: serverCart } : prev
+      );
+    },
     onError: (_err, _vars, ctx) => {
       if (ctx?.prev) queryClient.setQueryData(["qr-portal", token], ctx.prev);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["qr-portal", token] }),
   });
 
   const callService = useMutation({
     mutationFn: ({ requestType, message }: { requestType: "WAITER_CALL" | "BILL_REQUEST" | "WATER_CUTLERY"; message?: string }) =>
-      apiFetch(`/public/qr/${token}/service-requests`, {
-        method: "POST",
-        body: JSON.stringify({ request_type: requestType, message: message || null }),
-      }),
-    onSuccess: (_data, vars) => {
+      apiFetch<{ id: string; request_type: string; message: string | null; status: string; created_at: string }>(
+        `/public/qr/${token}/service-requests`,
+        {
+          method: "POST",
+          body: JSON.stringify({ request_type: requestType, message: message || null }),
+        }
+      ),
+    onMutate: async (vars) => {
+      await queryClient.cancelQueries({ queryKey: ["qr-portal", token] });
+      const prev = queryClient.getQueryData<QRContext>(["qr-portal", token]);
       setNotice(
         vars.requestType === "BILL_REQUEST"
           ? "Bill requested. Your waiter will bring your consolidated bill."
           : `${vars.message || "Waiter"} requested. Assistance is on the way.`
       );
-      queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
+      if (prev) {
+        queryClient.setQueryData<QRContext>(["qr-portal", token], {
+          ...prev,
+          service_requests: [
+            ...(prev.service_requests ?? []),
+            {
+              id: `temp_${Date.now()}`,
+              request_type: vars.requestType,
+              message: vars.message || null,
+              status: "OPEN",
+              created_at: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+      return { prev };
+    },
+    onSuccess: (created) => {
+      queryClient.setQueryData<QRContext>(["qr-portal", token], (prev) =>
+        prev
+          ? {
+              ...prev,
+              service_requests: [
+                ...(prev.service_requests ?? []).filter((r) => !r.id.startsWith("temp_")),
+                created,
+              ],
+            }
+          : prev
+      );
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["qr-portal", token], ctx.prev);
+      setNotice(err instanceof Error ? err.message : "Could not send request");
     },
   });
 
