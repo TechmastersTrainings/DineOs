@@ -190,10 +190,17 @@ export default function WaiterPage() {
     }
   };
 
+  const selectedTableIdRef = useRef<string | null>(selectedTableId);
+  selectedTableIdRef.current = selectedTableId;
+  const primaryBranchId = user?.branch_ids?.[0] ?? null;
+
   const overviewQuery = useQuery({
     queryKey: ["waiter-overview"],
     queryFn: () => apiFetch<WaiterOverview>("/waiter/overview"),
     enabled: Boolean(user),
+    staleTime: 5_000,
+    refetchOnWindowFocus: false,
+    placeholderData: (prev) => prev,
     refetchInterval: 20_000,
   });
 
@@ -201,20 +208,22 @@ export default function WaiterPage() {
     queryKey: ["waiter-table-detail", selectedTableId],
     queryFn: () => apiFetch<TableDetail>(`/waiter/tables/${selectedTableId}`),
     enabled: Boolean(user && selectedTableId),
+    staleTime: 4_000,
+    refetchOnWindowFocus: false,
     refetchInterval: 15_000,
   });
 
   useEffect(() => {
-    if (!accessToken || !user?.branch_ids?.[0]) return;
+    if (!accessToken || !primaryBranchId) return;
     const wsBase = getWsUrl();
-    const ws = new WebSocket(`${wsBase}/branches/${user.branch_ids[0]}?token=${encodeURIComponent(accessToken)}`);
+    const ws = new WebSocket(`${wsBase}/branches/${primaryBranchId}?token=${encodeURIComponent(accessToken)}`);
     let timer: ReturnType<typeof setTimeout> | null = null;
     ws.onmessage = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
-        if (selectedTableId) {
-          queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableId] });
+        if (selectedTableIdRef.current) {
+          queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableIdRef.current] });
         }
       }, 250);
     };
@@ -222,7 +231,7 @@ export default function WaiterPage() {
       if (timer) clearTimeout(timer);
       ws.close();
     };
-  }, [accessToken, user?.branch_ids, selectedTableId, queryClient]);
+  }, [accessToken, primaryBranchId, queryClient]);
 
   const modifyCartItem = useMutation({
     mutationFn: ({ tableId, itemId, quantity }: { tableId: string; itemId: string; quantity: number }) =>

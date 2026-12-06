@@ -198,30 +198,75 @@ async def get_waiter_overview(
         )
     ).all()
 
+    table_ids = [t.id for t in tables]
+    session_by_table: dict[uuid.UUID, TableSession] = {}
+    cart_by_session: dict[uuid.UUID, SharedCart] = {}
+    guests_by_session: dict[uuid.UUID, list[str]] = {}
+    orders_by_session: dict[uuid.UUID, list[Order]] = {}
+
+    if table_ids:
+        active_sessions = (
+            await db.execute(
+                select(TableSession)
+                .where(
+                    TableSession.table_id.in_(table_ids),
+                    TableSession.status != "CLOSED",
+                )
+                .order_by(TableSession.created_at.desc())
+            )
+        ).scalars().all()
+        for s in active_sessions:
+            session_by_table.setdefault(s.table_id, s)
+
+        session_ids = [s.id for s in session_by_table.values()]
+        if session_ids:
+            active_carts = (
+                await db.execute(
+                    select(SharedCart)
+                    .options(selectinload(SharedCart.items))
+                    .where(
+                        SharedCart.table_session_id.in_(session_ids),
+                        SharedCart.status.in_(["ACTIVE", "UNDER_REVIEW", "CONFIRMED"]),
+                        SharedCart.deleted_at.is_(None),
+                    )
+                    .order_by(SharedCart.created_at.desc())
+                )
+            ).scalars().all()
+            for c in active_carts:
+                cart_by_session.setdefault(c.table_session_id, c)
+
+            guest_rows = (
+                await db.execute(
+                    select(TableSessionGuest.table_session_id, TableSessionGuest.guest_name).where(
+                        TableSessionGuest.table_session_id.in_(session_ids)
+                    )
+                )
+            ).all()
+            for sid, gname in guest_rows:
+                guests_by_session.setdefault(sid, []).append(gname)
+
+            session_orders = (
+                await db.execute(
+                    select(Order).where(Order.table_session_id.in_(session_ids))
+                )
+            ).scalars().all()
+            for ord_row in session_orders:
+                orders_by_session.setdefault(ord_row.table_session_id, []).append(ord_row)
+
     table_cards = []
     pending_carts_count = 0
     preparing_count = 0
     for t in tables:
-        _, sess, cart = await _get_active_session_and_cart(db, ctx.restaurant_id, t.id)
+        sess = session_by_table.get(t.id)
+        cart = cart_by_session.get(sess.id) if sess else None
         cart_data = _serialize_cart(cart)
         has_pending = bool(cart_data and cart_data["item_count"] > 0)
         if has_pending:
             pending_carts_count += 1
-        guests = []
-        active_orders = []
-        if sess:
-            guests = (
-                await db.execute(
-                    select(TableSessionGuest.guest_name).where(TableSessionGuest.table_session_id == sess.id)
-                )
-            ).scalars().all()
-            active_orders = (
-                await db.execute(
-                    select(Order).where(Order.table_session_id == sess.id)
-                )
-            ).scalars().all()
-            if any(o.status in {"PENDING", "ACCEPTED", "PREPARING"} for o in active_orders):
-                preparing_count += 1
+        guests = guests_by_session.get(sess.id, []) if sess else []
+        active_orders = orders_by_session.get(sess.id, []) if sess else []
+        if any(o.status in {"PENDING", "ACCEPTED", "PREPARING"} for o in active_orders):
+            preparing_count += 1
         table_cards.append(
             {
                 "id": t.id,
@@ -306,13 +351,47 @@ async def get_table_detail(
     ctx: TenantContext = Depends(require_permissions("orders:read")),
     db: AsyncSession = Depends(get_db),
 ):
-    table, sess, cart = await _get_active_session_and_cart(db, ctx.restaurant_id, table_id)
-    restaurant = (await db.execute(select(Restaurant).where(Restaurant.id == ctx.restaurant_id))).scalar_one()
-    branch = (await db.execute(select(Branch).where(Branch.id == table.branch_id))).scalar_one()
+    row = (
+        await db.execute(
+            select(DiningTable, Restaurant.name, Branch.name, User.full_name)
+            .join(Restaurant, Restaurant.id == DiningTable.restaurant_id)
+            .join(Branch, Branch.id == DiningTable.branch_id)
+            .outerjoin(User, User.id == DiningTable.assigned_waiter_id)
+            .where(
+                DiningTable.id == table_id,
+                DiningTable.restaurant_id == ctx.restaurant_id,
+                DiningTable.deleted_at.is_(None),
+            )
+        )
+    ).first()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
+    table, restaurant_name, branch_name, assigned_waiter_name = row
 
+    sess = (
+        await db.execute(
+            select(TableSession)
+            .where(TableSession.table_id == table.id, TableSession.status != "CLOSED")
+            .order_by(TableSession.created_at.desc())
+        )
+    ).scalar_one_or_none()
+
+    cart = None
     guests = []
     orders = []
     if sess:
+        cart = (
+            await db.execute(
+                select(SharedCart)
+                .options(selectinload(SharedCart.items))
+                .where(
+                    SharedCart.table_session_id == sess.id,
+                    SharedCart.status.in_(["ACTIVE", "UNDER_REVIEW", "CONFIRMED"]),
+                    SharedCart.deleted_at.is_(None),
+                )
+                .order_by(SharedCart.created_at.desc())
+            )
+        ).scalar_one_or_none()
         guests = (
             await db.execute(
                 select(TableSessionGuest)
@@ -329,21 +408,16 @@ async def get_table_detail(
             )
         ).scalars().all()
 
-    assigned_waiter = (
-        (await db.execute(select(User).where(User.id == table.assigned_waiter_id))).scalar_one_or_none()
-        if table.assigned_waiter_id
-        else None
-    )
     return {
-        "restaurant_name": restaurant.name,
-        "branch_name": branch.name,
+        "restaurant_name": restaurant_name,
+        "branch_name": branch_name,
         "table": {
             "id": table.id,
             "table_number": table.table_number,
             "zone": table.zone,
             "status": table.status,
             "assigned_waiter_id": table.assigned_waiter_id,
-            "assigned_waiter_name": assigned_waiter.full_name if assigned_waiter else None,
+            "assigned_waiter_name": assigned_waiter_name,
             "previous_waiter_name": table.previous_waiter_name,
         },
         "session": {"id": sess.id, "status": sess.status} if sess else None,
