@@ -78,11 +78,12 @@ interface WaiterOverview {
     created_at: string;
   }[];
   ready_orders: {
-    id: string;
+    id?: string;
+    order_id?: string;
     order_number: string;
     table_number: string;
-    round_number: number;
-    items: { item_name: string; quantity: number }[];
+    round_number?: number;
+    items?: { item_name: string; quantity: number }[];
   }[];
 }
 
@@ -376,7 +377,7 @@ export default function WaiterPage() {
       if (prev) {
         queryClient.setQueryData<WaiterOverview>(["waiter-overview"], {
           ...prev,
-          ready_orders: prev.ready_orders.filter((o) => o.id !== orderId),
+          ready_orders: prev.ready_orders.filter((o) => (o.id || o.order_id) !== orderId),
         });
       }
       return { prev };
@@ -629,18 +630,21 @@ export default function WaiterPage() {
                     <EmptyState title="Nothing waiting at pass" description="Orders marked Ready by KDS appear here." />
                   ) : (
                     <div className="space-y-2.5">
-                      {data.ready_orders.map((o) => (
-                        <div key={o.id} className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
-                          <div className="mb-1 flex items-center justify-between">
-                            <span className="font-bold">Table {o.table_number} • Round {String(o.round_number).padStart(2, "0")}</span>
-                            <span className="font-mono text-emerald-700">{o.order_number}</span>
+                      {data.ready_orders.map((o) => {
+                        const oid = o.id || o.order_id || o.order_number;
+                        return (
+                          <div key={oid} className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
+                            <div className="mb-1 flex items-center justify-between">
+                              <span className="font-bold">Table {o.table_number} • Round {String(o.round_number ?? 1).padStart(2, "0")}</span>
+                              <span className="font-mono text-emerald-700">{o.order_number}</span>
+                            </div>
+                            <p className="mb-2 text-zinc-600">{(o.items ?? []).map((it) => `${it.quantity}x ${it.item_name}`).join(", ")}</p>
+                            <Button variant="olive" size="sm" className="w-full" onClick={() => markServed.mutate(oid)}>
+                              <CheckCircle2 className="h-4 w-4" /> Mark Served
+                            </Button>
                           </div>
-                          <p className="mb-2 text-zinc-600">{o.items.map((it) => `${it.quantity}x ${it.item_name}`).join(", ")}</p>
-                          <Button variant="olive" size="sm" className="w-full" onClick={() => markServed.mutate(o.id)}>
-                            <CheckCircle2 className="h-4 w-4" /> Mark Served
-                          </Button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </Card>
@@ -696,7 +700,7 @@ export default function WaiterPage() {
                               </span>
                             )}
                           </div>
-                          {data && data.available_waiters.filter((w) => w.id !== user?.user_id).length > 0 && (
+                          {(data?.available_waiters ?? []).filter((w) => w.id !== user?.user_id).length > 0 && (
                             <div className="flex items-center gap-2">
                               <select
                                 value={transferWaiterId}
@@ -704,7 +708,7 @@ export default function WaiterPage() {
                                 className="h-8 flex-1 rounded-lg border border-zinc-200 bg-white px-2 text-xs text-zinc-900"
                               >
                                 <option value="">Transfer table to waiter...</option>
-                                {data.available_waiters
+                                {(data?.available_waiters ?? [])
                                   .filter((w) => w.id !== user?.user_id)
                                   .map((w) => (
                                     <option key={w.id} value={w.id}>

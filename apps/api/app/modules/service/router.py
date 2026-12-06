@@ -174,6 +174,7 @@ async def get_waiter_overview(
     ready_orders = (
         await db.execute(
             select(Order, DiningTable)
+            .options(selectinload(Order.items))
             .join(DiningTable, Order.table_id == DiningTable.id)
             .where(
                 Order.restaurant_id == ctx.restaurant_id,
@@ -275,10 +276,13 @@ async def get_waiter_overview(
         ],
         "ready_orders": [
             {
+                "id": o.id,
                 "order_id": o.id,
                 "order_number": o.order_number,
                 "table_number": tbl.table_number,
+                "round_number": o.round_number,
                 "total_amount": float(o.total_amount),
+                "items": [{"item_name": it.item_name, "quantity": it.quantity} for it in o.items],
             }
             for o, tbl in ready_orders
         ],
