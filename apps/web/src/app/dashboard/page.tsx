@@ -67,11 +67,31 @@ export default function DashboardPage() {
     queryFn: () => apiFetch<{ id: string; ticket_code: string; subject: string; priority: string; status: string; created_at: string }[]>("/restaurants/support-tickets"),
     enabled: Boolean(user && section === "support"),
   });
-  const branchesQuery = useQuery({ queryKey: ["branches"], queryFn: () => apiFetch<Branch[]>("/restaurants/branches"), enabled: Boolean(user) });
-  const staffQuery = useQuery({ queryKey: ["staff"], queryFn: () => apiFetch<StaffMember[]>("/staff"), enabled: Boolean(user) });
-  const tablesQuery = useQuery({ queryKey: ["tables"], queryFn: () => apiFetch<DiningTable[]>("/tables"), enabled: Boolean(user) });
-  const catsQuery = useQuery({ queryKey: ["menu-cats"], queryFn: () => apiFetch<Category[]>("/menu/categories"), enabled: Boolean(user) });
-  const itemsQuery = useQuery({ queryKey: ["menu-items"], queryFn: () => apiFetch<MenuItem[]>("/menu/items"), enabled: Boolean(user) });
+  const branchesQuery = useQuery({
+    queryKey: ["branches"],
+    queryFn: () => apiFetch<Branch[]>("/restaurants/branches"),
+    enabled: Boolean(user && (section === "branches" || section === "staff" || section === "tables")),
+  });
+  const staffQuery = useQuery({
+    queryKey: ["staff"],
+    queryFn: () => apiFetch<StaffMember[]>("/staff"),
+    enabled: Boolean(user && section === "staff"),
+  });
+  const tablesQuery = useQuery({
+    queryKey: ["tables"],
+    queryFn: () => apiFetch<DiningTable[]>("/tables"),
+    enabled: Boolean(user && section === "tables"),
+  });
+  const catsQuery = useQuery({
+    queryKey: ["menu-cats"],
+    queryFn: () => apiFetch<Category[]>("/menu/categories"),
+    enabled: Boolean(user && section === "menu"),
+  });
+  const itemsQuery = useQuery({
+    queryKey: ["menu-items"],
+    queryFn: () => apiFetch<MenuItem[]>("/menu/items"),
+    enabled: Boolean(user && section === "menu"),
+  });
   const analyticsQuery = useQuery({
     queryKey: ["owner-analytics", analyticsPeriod],
     queryFn: () =>
@@ -272,7 +292,11 @@ export default function DashboardPage() {
                 <Button type="submit" size="sm" loading={createTable.isPending}><Plus className="h-4 w-4" /> Create Table &amp; QR</Button>
               </form>
 
-              {!tablesQuery.data?.length ? (
+              {tablesQuery.isLoading ? (
+                <div className="rounded-xl border border-[#E4DFD5] bg-[#F7F4EE] px-6 py-10 text-center text-sm text-[#615D56]">
+                  Loading tables...
+                </div>
+              ) : !tablesQuery.data?.length ? (
                 <EmptyState title="No tables configured" description="Create your first dining table to generate a live customer QR code." />
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

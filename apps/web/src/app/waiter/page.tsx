@@ -271,7 +271,10 @@ export default function WaiterPage() {
     mutationFn: (tableId: string) =>
       apiFetch<{ order_number: string; round_number?: number }>(`/waiter/tables/${tableId}/submit-order`, {
         method: "POST",
-        body: JSON.stringify({ notes: orderNotes.trim() || null }),
+        body: JSON.stringify({
+          idempotency_key: `waiter_${tableId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          notes: orderNotes.trim() || null,
+        }),
       }),
     onSuccess: (res) => {
       const snapTable = detailQuery.data?.table.table_number ?? "Table";
@@ -527,28 +530,26 @@ export default function WaiterPage() {
                           setPaymentQrSvg(null);
                           setTransferWaiterId("");
                         }}
-                        className={`rounded-2xl border p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] ${
-                          selected
+                        className={`rounded-2xl border p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] ${selected
                             ? "border-[#171614] bg-[#171614] text-white shadow-lg"
                             : t.is_locked_by_other
                               ? "border-zinc-200 bg-zinc-100/80 opacity-85 hover:opacity-100"
                               : hasCart
                                 ? "border-[#C84B31] bg-[#FFF5EF] shadow-[0_2px_12px_rgba(79,70,229,0.14)]"
                                 : "border-zinc-200 bg-zinc-50/70 hover:bg-white"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-2">
                             <span
-                              className={`h-2 w-2 rounded-full ${
-                                t.is_locked_by_other
+                              className={`h-2 w-2 rounded-full ${t.is_locked_by_other
                                   ? "bg-zinc-400"
                                   : hasCart
                                     ? "bg-[#C84B31] animate-pulse"
                                     : t.status === "AVAILABLE"
                                       ? "bg-emerald-500"
                                       : "bg-sky-500 animate-pulse"
-                              }`}
+                                }`}
                             />
                             <strong className="text-sm">TABLE {t.table_number}</strong>
                           </span>
@@ -558,13 +559,12 @@ export default function WaiterPage() {
                         </div>
                         {t.assigned_waiter_name && (
                           <div
-                            className={`mt-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
-                              t.is_locked_by_other
+                            className={`mt-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${t.is_locked_by_other
                                 ? "bg-zinc-200 text-zinc-700"
                                 : selected
                                   ? "bg-emerald-500/20 text-emerald-300"
                                   : "bg-emerald-50 text-emerald-700"
-                            }`}
+                              }`}
                           >
                             {t.is_locked_by_other ? <Lock className="h-3 w-3" /> : <UserCheck className="h-3 w-3" />}
                             {t.is_locked_by_other ? `Locked to ${t.assigned_waiter_name}` : `Yours • ${t.assigned_waiter_name}`}
