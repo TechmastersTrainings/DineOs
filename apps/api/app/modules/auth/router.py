@@ -33,12 +33,13 @@ def _slugify(name: str) -> str:
 
 def _set_refresh_cookie(response: Response, raw_token: str) -> None:
     settings = get_settings()
+    is_prod = settings.app_env == "production"
     response.set_cookie(
         key=REFRESH_COOKIE,
         value=raw_token,
         httponly=True,
-        secure=settings.app_env == "production",
-        samesite="lax",
+        secure=is_prod,
+        samesite="none" if is_prod else "lax",
         max_age=settings.refresh_token_expire_days * 86400,
         path="/api/v1/auth",
     )
@@ -325,7 +326,14 @@ async def logout(
         if token_row and token_row.revoked_at is None:
             token_row.revoked_at = datetime.now(UTC)
             await db.commit()
-    response.delete_cookie(key=REFRESH_COOKIE, path="/api/v1/auth")
+    settings = get_settings()
+    is_prod = settings.app_env == "production"
+    response.delete_cookie(
+        key=REFRESH_COOKIE,
+        path="/api/v1/auth",
+        secure=is_prod,
+        samesite="none" if is_prod else "lax",
+    )
 
 
 @router.get("/me")

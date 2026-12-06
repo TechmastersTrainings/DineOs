@@ -16,7 +16,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiRawFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 
 interface TableColumnMeta {
@@ -111,7 +111,6 @@ export default function DatabasePortalPage() {
     );
   }
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
   const currentTableMeta = tablesQuery.data?.tables.find((t) => t.name === selectedTable);
   const filteredTables = (tablesQuery.data?.tables ?? []).filter((t) =>
     t.name.toLowerCase().includes(tableSearch.trim().toLowerCase()),
@@ -121,9 +120,7 @@ export default function DatabasePortalPage() {
     const p = new URLSearchParams();
     if (restCodeFilter.trim()) p.set("restaurant_code", restCodeFilter.trim());
     const qs = p.toString();
-    const res = await fetch(`${apiUrl}/admin/database/tables/${selectedTable}/export.csv${qs ? `?${qs}` : ""}`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
+    const res = await apiRawFetch(`/admin/database/tables/${selectedTable}/export.csv${qs ? `?${qs}` : ""}`);
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -136,9 +133,7 @@ export default function DatabasePortalPage() {
 
   const downloadTenantBackup = async () => {
     setNotice(null);
-    const res = await fetch(`${apiUrl}/admin/database/restaurants/${encodeURIComponent(backupCode.trim())}/backup.json`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
+    const res = await apiRawFetch(`/admin/database/restaurants/${encodeURIComponent(backupCode.trim())}/backup.json`);
     if (!res.ok) {
       setNotice({ type: "error", message: `Restaurant ID "${backupCode}" not found.` });
       return;

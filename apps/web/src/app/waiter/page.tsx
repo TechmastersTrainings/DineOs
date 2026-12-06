@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import { PortalGuard } from "@/components/portal-guard";
 import { Alert, Badge, Button, Card, EmptyState } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiRawFetch, getWsUrl } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 
 interface TableCard {
@@ -199,7 +199,7 @@ export default function WaiterPage() {
 
   useEffect(() => {
     if (!accessToken || !user?.branch_ids?.[0]) return;
-    const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws";
+    const wsBase = getWsUrl();
     const ws = new WebSocket(`${wsBase}/branches/${user.branch_ids[0]}?token=${encodeURIComponent(accessToken)}`);
     let timer: ReturnType<typeof setTimeout> | null = null;
     ws.onmessage = () => {
@@ -396,10 +396,7 @@ export default function WaiterPage() {
 
   const loadPaymentQr = async (tableId: string) => {
     setPaymentQrSvg(null);
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
-    const res = await fetch(`${apiUrl}/waiter/tables/${tableId}/payment-qr-svg`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
+    const res = await apiRawFetch(`/waiter/tables/${tableId}/payment-qr-svg`);
     if (res.ok) setPaymentQrSvg(await res.text());
   };
 

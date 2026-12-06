@@ -131,17 +131,21 @@ async def get_platform_overview(
     ).all()
     staff_by_role = {r: int(c) for r, c in staff_role_rows}
 
-    total_orders = int((await db.execute(select(func.count(Order.id)))).scalar_one())
-    total_payments = int(
-        (await db.execute(select(func.count(Payment.id)).where(Payment.status == "CAPTURED"))).scalar_one()
-    )
-    open_support_tickets = int(
-        (
-            await db.execute(
-                select(func.count(SupportTicket.id)).where(SupportTicket.status.notin_(["RESOLVED", "CLOSED"]))
+    counts_row = (
+        await db.execute(
+            select(
+                select(func.count(Order.id)).scalar_subquery().label("total_orders"),
+                select(func.count(Payment.id)).where(Payment.status == "CAPTURED").scalar_subquery().label("total_payments"),
+                select(func.count(SupportTicket.id))
+                .where(SupportTicket.status.notin_(["RESOLVED", "CLOSED"]))
+                .scalar_subquery()
+                .label("open_support_tickets"),
             )
-        ).scalar_one()
-    )
+        )
+    ).one()
+    total_orders = int(counts_row.total_orders or 0)
+    total_payments = int(counts_row.total_payments or 0)
+    open_support_tickets = int(counts_row.open_support_tickets or 0)
     open_incidents_rows = (
         await db.execute(select(SystemIncident).where(SystemIncident.status.notin_(["RESOLVED", "CLOSED"])))
     ).scalars().all()

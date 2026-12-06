@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { Alert, Badge, Button, EmptyState } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getWsUrl } from "@/lib/api";
 
 interface Variant { id: string; name: string; price_delta: number; }
 interface Modifier { id: string; name: string; price: number; }
@@ -173,7 +173,7 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
 
   useEffect(() => {
     if (!sessionId || !guestToken) return;
-    const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws";
+    const wsBase = getWsUrl();
     const ws = new WebSocket(`${wsBase}/sessions/${sessionId}?guest_token=${encodeURIComponent(guestToken)}`);
     let timer: ReturnType<typeof setTimeout> | null = null;
     ws.onmessage = (event) => {

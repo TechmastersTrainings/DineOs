@@ -1,21 +1,57 @@
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { PublicFooter, PublicHeader } from "@/components/public-chrome";
-import { Card } from "@/components/ui";
 
 export default function SolutionsPage() {
   const solutions = [
-    ["Fine Dining & Bistros", "Course-by-course table sessions, waiter assistance calls, and split-bill settlement."],
-    ["Cafes & Quick Service", "Fast QR ordering, instant KDS prep timers, and UPI/Counter POS."],
-    ["Multi-Branch Chains", "Centralized owner oversight with branch-level staff RBAC, tables, and inventory."],
+    {
+      tag: "Restaurants & Bistros",
+      title: "Full-Service Dining",
+      desc: "Guests order from the table QR, waiters lock their tables, receive calls from their tables only, and print or share WhatsApp bills.",
+    },
+    {
+      tag: "Cafes & Quick Service",
+      title: "Fast Counter & QR Orders",
+      desc: "Quick menu browsing on the guest's phone, clear kitchen cards with timers, and instant 0%-fee UPI payments.",
+    },
+    {
+      tag: "Multi-Branch Groups",
+      title: "All Branches in One Place",
+      desc: "Check sales, menus, staff accounts, and table activity across every branch from one owner login.",
+    },
   ];
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F4EE]">
+    <div className="flex min-h-screen flex-col bg-[#F7F4EE] text-[#171614]">
       <PublicHeader />
-      <main className="mx-auto flex-1 max-w-5xl px-6 py-14">
-        <h1 className="font-serif text-4xl font-semibold">Solutions by Format</h1>
-        <div className="mt-8 grid gap-5 sm:grid-cols-3">
-          {solutions.map(([t, d]) => (
-            <Card key={t}><h2 className="text-base font-semibold">{t}</h2><p className="mt-2 text-sm text-[#615D56]">{d}</p></Card>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-16">
+        <div className="max-w-2xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#C84B31]">Solutions</p>
+          <h1 className="mt-2 font-serif text-5xl leading-tight text-[#171614]">
+            Built for every kind of food business.
+          </h1>
+          <p className="mt-4 text-base leading-relaxed text-[#615D56]">
+            Whether you run a single cafe or multiple busy dining rooms, DineOS keeps your floor and kitchen in sync.
+          </p>
+        </div>
+
+        <div className="mt-12 grid gap-8 border-t border-[#E4DFD5] pt-10 md:grid-cols-3">
+          {solutions.map((s) => (
+            <div key={s.title} className="border-l-2 border-[#C84B31] pl-5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#615D56]">{s.tag}</div>
+              <h2 className="mt-1 text-xl font-bold text-[#171614]">{s.title}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#615D56]">{s.desc}</p>
+            </div>
           ))}
+        </div>
+
+        <div className="mt-14 border-t border-[#E4DFD5] pt-10">
+          <Link
+            href="/get-started"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#C84B31] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#A83B24]"
+          >
+            Start Your Restaurant <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       </main>
       <PublicFooter />

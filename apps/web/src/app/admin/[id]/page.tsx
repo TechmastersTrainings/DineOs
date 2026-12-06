@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, ShieldAlert } from "lucide-react";
 import { Badge, Card, EmptyState } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiRawFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 
 interface RestaurantProfile {
@@ -111,12 +111,10 @@ export default function AdminRestaurantProfilePage({ params }: { params: Promise
   }
 
   const p = profileQuery.data;
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
   const exportCsv = async () => {
-    const res = await fetch(`${apiUrl}/admin/restaurants/${id}/activity/export.csv`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
+    const res = await apiRawFetch(`/admin/restaurants/${id}/activity/export.csv`);
+    if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

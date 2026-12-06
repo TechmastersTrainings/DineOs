@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChefHat, Clock, LogOut, RefreshCw, Wifi } from "lucide-react";
 import { PortalGuard } from "@/components/portal-guard";
 import { Alert, Badge, Button, EmptyState } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getWsUrl } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 
 interface KDSTicket {
@@ -62,7 +62,7 @@ export default function KDSPage() {
 
   useEffect(() => {
     if (!accessToken || !user?.branch_ids?.[0]) return;
-    const wsBase = process.env.NEXT_PUBLIC_WS_URL || "ws://127.0.0.1:8000/ws";
+    const wsBase = getWsUrl();
     const ws = new WebSocket(`${wsBase}/branches/${user.branch_ids[0]}?token=${encodeURIComponent(accessToken)}`);
     let timer: ReturnType<typeof setTimeout> | null = null;
     ws.onopen = () => setWsConnected(true);

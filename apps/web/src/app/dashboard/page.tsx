@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { PortalGuard } from "@/components/portal-guard";
 import { Alert, Badge, Button, Card, EmptyState } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiRawFetch } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 
 interface Branch { id: string; name: string; code: string; city: string | null; is_active: boolean; }
@@ -174,9 +174,7 @@ export default function DashboardPage() {
     setQrModalTable(table);
     setQrSvgMarkup(null);
     const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
-    const res = await fetch(`${API_URL}/tables/${table.id}/qr-svg?origin=${encodeURIComponent(origin)}`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
+    const res = await apiRawFetch(`/tables/${table.id}/qr-svg?origin=${encodeURIComponent(origin)}`);
     if (res.ok) {
       setQrSvgMarkup(await res.text());
     }
@@ -184,9 +182,7 @@ export default function DashboardPage() {
 
   const downloadQrSvg = async (table: DiningTable) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
-    const res = await fetch(`${API_URL}/tables/${table.id}/qr-svg?origin=${encodeURIComponent(origin)}&download=true`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
+    const res = await apiRawFetch(`/tables/${table.id}/qr-svg?origin=${encodeURIComponent(origin)}&download=true`);
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

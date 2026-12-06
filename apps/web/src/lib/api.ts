@@ -3,6 +3,13 @@ import { useAuthStore } from "@/stores/auth";
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 const API_ROOT = API_URL.replace(/\/api\/v1\/?$/, "");
 
+export function getWsUrl(): string {
+  if (process.env.NEXT_PUBLIC_WS_URL) {
+    return process.env.NEXT_PUBLIC_WS_URL;
+  }
+  return `${API_ROOT.replace(/^http/, "ws")}/ws`;
+}
+
 let refreshPromise: Promise<string | null> | null = null;
 
 export function warmBackend(): void {
@@ -35,7 +42,7 @@ export async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRawFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = useAuthStore.getState().accessToken;
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type") && init.body) {
@@ -58,6 +65,12 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       res = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: "include" });
     }
   }
+
+  return res;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await apiRawFetch(path, init);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Request failed" }));
