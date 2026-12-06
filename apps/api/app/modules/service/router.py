@@ -212,7 +212,7 @@ async def get_waiter_overview(
                     TableSession.table_id.in_(table_ids),
                     TableSession.status != "CLOSED",
                 )
-                .order_by(TableSession.created_at.desc())
+                .order_by(TableSession.opened_at.desc())
             )
         ).scalars().all()
         for s in active_sessions:
@@ -372,7 +372,7 @@ async def get_table_detail(
         await db.execute(
             select(TableSession)
             .where(TableSession.table_id == table.id, TableSession.status != "CLOSED")
-            .order_by(TableSession.created_at.desc())
+            .order_by(TableSession.opened_at.desc())
         )
     ).scalar_one_or_none()
 
