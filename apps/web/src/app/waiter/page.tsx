@@ -156,6 +156,12 @@ export default function WaiterPage() {
   } | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [lockedModal, setLockedModal] = useState<{ tableNumber: string; waiterName: string } | null>(null);
+  const [sentKitchenModal, setSentKitchenModal] = useState<{
+    tableNumber: string;
+    orderNumber: string;
+    roundNumber: number;
+    items: { item_name: string; variant_name: string | null; quantity: number; added_by_name: string }[];
+  } | null>(null);
   const [transferWaiterId, setTransferWaiterId] = useState<string>("");
   const [soundEnabled, setSoundEnabled] = useState(true);
   const prevAlertCountRef = useRef<number | null>(null);
@@ -263,14 +269,29 @@ export default function WaiterPage() {
 
   const submitOrder = useMutation({
     mutationFn: (tableId: string) =>
-      apiFetch<{ order_number: string }>(`/waiter/tables/${tableId}/submit-order`, {
+      apiFetch<{ order_number: string; round_number?: number }>(`/waiter/tables/${tableId}/submit-order`, {
         method: "POST",
         body: JSON.stringify({ notes: orderNotes.trim() || null }),
       }),
     onSuccess: (res) => {
+      const snapTable = detailQuery.data?.table.table_number ?? "Table";
+      const snapRound = res.round_number ?? detailQuery.data?.shared_cart?.round_number ?? 1;
+      const snapItems =
+        detailQuery.data?.shared_cart?.items.map((it) => ({
+          item_name: it.item_name,
+          variant_name: it.variant_name,
+          quantity: it.quantity,
+          added_by_name: it.added_by_name,
+        })) ?? [];
       setConfirmingSubmit(false);
       setOrderNotes("");
-      setNotice({ type: "success", message: `Order ${res.order_number} confirmed and sent to Kitchen!` });
+      setNotice({ type: "success", message: `Table ${snapTable} order ${res.order_number} sent to Kitchen!` });
+      setSentKitchenModal({
+        tableNumber: snapTable,
+        orderNumber: res.order_number,
+        roundNumber: snapRound,
+        items: snapItems,
+      });
       queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
       queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableId] });
     },
@@ -980,6 +1001,54 @@ export default function WaiterPage() {
                 </p>
                 <div className="mt-5 flex justify-end">
                   <Button size="sm" onClick={() => setLockedModal(null)}>Okay</Button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Order Sent to Kitchen Popup Modal */}
+        <AnimatePresence>
+          {sentKitchenModal && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+            >
+              <motion.div
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.95, opacity: 0 }}
+                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+              >
+                <div className="mb-3 flex items-center gap-2.5 text-zinc-900">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                    <ChefHat className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 className="text-base font-bold">Order Sent to Kitchen</h3>
+                    <p className="text-xs text-zinc-500">
+                      Table {sentKitchenModal.tableNumber} • Round {String(sentKitchenModal.roundNumber).padStart(2, "0")} • {sentKitchenModal.orderNumber}
+                    </p>
+                  </div>
+                </div>
+                <p className="mb-3 text-sm text-zinc-600">
+                  Table <strong className="text-zinc-900">{sentKitchenModal.tableNumber}</strong> order has been sent to the kitchen with the following items:
+                </p>
+                <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs">
+                  {sentKitchenModal.items.map((it, idx) => (
+                    <div key={`${it.item_name}-${idx}`} className="flex items-center justify-between border-b border-zinc-200/70 pb-1.5 last:border-b-0 last:pb-0">
+                      <div>
+                        <span className="font-bold text-zinc-900">{it.quantity}x {it.item_name}</span>
+                        {it.variant_name && <span className="text-zinc-500"> ({it.variant_name})</span>}
+                      </div>
+                      <span className="text-emerald-700">by {it.added_by_name}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-5 flex justify-end">
+                  <Button size="sm" onClick={() => setSentKitchenModal(null)}>Done</Button>
                 </div>
               </motion.div>
             </motion.div>

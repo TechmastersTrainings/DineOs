@@ -69,12 +69,40 @@ export async function apiRawFetch(path: string, init: RequestInit = {}): Promise
   return res;
 }
 
+function extractErrorMessage(err: unknown, status: number): string {
+  if (!err || typeof err !== "object") return `HTTP ${status}`;
+  const detail = (err as { detail?: unknown }).detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "msg" in item) {
+          const loc = Array.isArray((item as { loc?: unknown }).loc)
+            ? (item as { loc: unknown[] }).loc.slice(1).join(".")
+            : "";
+          return loc ? `${loc}: ${String((item as { msg: unknown }).msg)}` : String((item as { msg: unknown }).msg);
+        }
+        return JSON.stringify(item);
+      })
+      .filter(Boolean);
+    if (msgs.length > 0) return msgs.join(" • ");
+  }
+  if (detail && typeof detail === "object") {
+    if ("message" in detail && typeof (detail as { message?: unknown }).message === "string") {
+      return (detail as { message: string }).message;
+    }
+    return JSON.stringify(detail);
+  }
+  return `HTTP ${status}`;
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await apiRawFetch(path, init);
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Request failed" }));
-    throw new Error(err.detail || `HTTP ${res.status}`);
+    throw new Error(extractErrorMessage(err, res.status));
   }
 
   if (res.status === 204) {
