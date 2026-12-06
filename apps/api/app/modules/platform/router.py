@@ -5,13 +5,13 @@ import io
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import Base, get_db
+from app.core.database import Base, async_session_factory, get_db
 from app.core.dependencies import TenantContext, get_current_tenant
 from app.models.billing import Invoice, Payment, Refund
 from app.models.foundation import AuditLog, Branch, Restaurant, Role, Staff, User
@@ -202,9 +202,26 @@ async def get_platform_overview(
     }
 
 
+async def _log_profile_view_bg(restaurant_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    try:
+        async with async_session_factory() as db:
+            await record_audit_log(
+                db,
+                restaurant_id=restaurant_id,
+                actor_user_id=user_id,
+                action="SUPER_ADMIN_VIEWED_PROFILE",
+                resource_type="restaurant",
+                resource_id=str(restaurant_id),
+            )
+            await db.commit()
+    except Exception:
+        pass
+
+
 @router.get("/restaurants/{restaurant_id}/profile")
 async def get_restaurant_profile(
     restaurant_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     ctx: TenantContext = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
@@ -212,14 +229,7 @@ async def get_restaurant_profile(
     if not restaurant:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found")
 
-    await record_audit_log(
-        db,
-        restaurant_id=restaurant.id,
-        actor_user_id=ctx.user_id,
-        action="SUPER_ADMIN_VIEWED_PROFILE",
-        resource_type="restaurant",
-        resource_id=str(restaurant.id),
-    )
+    background_tasks.add_task(_log_profile_view_bg, restaurant.id, ctx.user_id)
 
     branches = (
         await db.execute(select(Branch).where(Branch.restaurant_id == restaurant.id, Branch.deleted_at.is_(None)))
@@ -250,39 +260,52 @@ async def get_restaurant_profile(
         )
     ).scalars().all()
 
-    total_tables = int(
-        (await db.execute(select(func.count(DiningTable.id)).where(DiningTable.restaurant_id == restaurant.id))).scalar_one()
-    )
-    active_sessions = int(
-        (
-            await db.execute(
-                select(func.count(TableSession.id)).where(
-                    TableSession.restaurant_id == restaurant.id,
-                    TableSession.status != "CLOSED",
-                )
+    counts_row = (
+        await db.execute(
+            select(
+                select(func.count(DiningTable.id))
+                .where(DiningTable.restaurant_id == restaurant.id)
+                .scalar_subquery()
+                .label("total_tables"),
+                select(func.count(TableSession.id))
+                .where(TableSession.restaurant_id == restaurant.id, TableSession.status != "CLOSED")
+                .scalar_subquery()
+                .label("active_sessions"),
+                select(func.count(TableQRToken.id))
+                .where(TableQRToken.restaurant_id == restaurant.id, TableQRToken.is_active.is_(True))
+                .scalar_subquery()
+                .label("qr_count"),
+                select(func.count(MenuItem.id))
+                .where(MenuItem.restaurant_id == restaurant.id)
+                .scalar_subquery()
+                .label("menu_count"),
+                select(func.count(KitchenTicket.id))
+                .where(KitchenTicket.restaurant_id == restaurant.id)
+                .scalar_subquery()
+                .label("kitchen_tickets"),
+                select(func.coalesce(func.sum(case((Order.status.in_(["PENDING", "ACCEPTED", "PREPARING", "READY"]), 1), else_=0)), 0))
+                .where(Order.restaurant_id == restaurant.id)
+                .scalar_subquery()
+                .label("active_orders"),
+                select(func.coalesce(func.sum(case((Order.status == "SERVED", 1), else_=0)), 0))
+                .where(Order.restaurant_id == restaurant.id)
+                .scalar_subquery()
+                .label("completed_orders"),
+                select(func.coalesce(func.sum(case((Order.status == "CANCELLED", 1), else_=0)), 0))
+                .where(Order.restaurant_id == restaurant.id)
+                .scalar_subquery()
+                .label("cancelled_orders"),
             )
-        ).scalar_one()
-    )
-    qr_count = int(
-        (
-            await db.execute(
-                select(func.count(TableQRToken.id)).where(
-                    TableQRToken.restaurant_id == restaurant.id,
-                    TableQRToken.is_active.is_(True),
-                )
-            )
-        ).scalar_one()
-    )
-    menu_count = int(
-        (await db.execute(select(func.count(MenuItem.id)).where(MenuItem.restaurant_id == restaurant.id))).scalar_one()
-    )
-    orders = (await db.execute(select(Order).where(Order.restaurant_id == restaurant.id))).scalars().all()
-    active_orders = sum(1 for o in orders if o.status in {"PENDING", "ACCEPTED", "PREPARING", "READY"})
-    completed_orders = sum(1 for o in orders if o.status == "SERVED")
-    cancelled_orders = sum(1 for o in orders if o.status == "CANCELLED")
-    kitchen_tickets = int(
-        (await db.execute(select(func.count(KitchenTicket.id)).where(KitchenTicket.restaurant_id == restaurant.id))).scalar_one()
-    )
+        )
+    ).one()
+    total_tables = int(counts_row.total_tables or 0)
+    active_sessions = int(counts_row.active_sessions or 0)
+    qr_count = int(counts_row.qr_count or 0)
+    menu_count = int(counts_row.menu_count or 0)
+    kitchen_tickets = int(counts_row.kitchen_tickets or 0)
+    active_orders = int(counts_row.active_orders or 0)
+    completed_orders = int(counts_row.completed_orders or 0)
+    cancelled_orders = int(counts_row.cancelled_orders or 0)
 
     payments = (
         await db.execute(
@@ -331,7 +354,6 @@ async def get_restaurant_profile(
         )
     ).scalars().all()
 
-    await db.commit()
     return {
         "restaurant": {
             "id": restaurant.id,

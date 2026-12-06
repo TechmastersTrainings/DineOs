@@ -2,7 +2,7 @@
 
 import { use, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, ShieldAlert } from "lucide-react";
 import { Badge, Card, EmptyState } from "@/components/ui";
 import { apiFetch } from "@/lib/api";
@@ -80,9 +80,15 @@ interface RestaurantProfile {
 
 export default function AdminRestaurantProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const queryClient = useQueryClient();
   const { user, accessToken } = useAuthStore();
   const [section, setSection] = useState<"overview" | "accounts" | "financials" | "timeline" | "incidents" | "audit">("overview");
   const [catFilter, setCatFilter] = useState("ALL");
+
+  const cachedOverview = queryClient.getQueryData<{
+    restaurants?: { id: string; name: string; restaurant_code: string | null; status: string }[];
+  }>(["admin-overview"]);
+  const cachedRest = cachedOverview?.restaurants?.find((r) => r.id === id);
 
   const profileQuery = useQuery({
     queryKey: ["admin-restaurant-profile", id],
@@ -133,15 +139,15 @@ export default function AdminRestaurantProfilePage({ params }: { params: Promise
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Platform Super Admin
             </Link>
             <div className="mt-1 flex items-center gap-2.5">
-              <h1 className="text-xl font-bold">{p?.restaurant.name ?? "Loading Restaurant..."}</h1>
-              {p?.restaurant.restaurant_code && (
+              <h1 className="text-xl font-bold">{p?.restaurant.name ?? cachedRest?.name ?? "Loading Restaurant..."}</h1>
+              {(p?.restaurant.restaurant_code ?? cachedRest?.restaurant_code) && (
                 <span className="rounded bg-[#C84B31] px-2 py-0.5 font-mono text-xs font-bold text-white">
-                  {p.restaurant.restaurant_code}
+                  {p?.restaurant.restaurant_code ?? cachedRest?.restaurant_code}
                 </span>
               )}
-              {p?.restaurant.status && (
-                <Badge tone={p.restaurant.status === "ACTIVE" ? "success" : p.restaurant.status === "SUSPENDED" ? "error" : "warning"}>
-                  {p.restaurant.status}
+              {(p?.restaurant.status ?? cachedRest?.status) && (
+                <Badge tone={(p?.restaurant.status ?? cachedRest?.status) === "ACTIVE" ? "success" : (p?.restaurant.status ?? cachedRest?.status) === "SUSPENDED" ? "error" : "warning"}>
+                  {p?.restaurant.status ?? cachedRest?.status}
                 </Badge>
               )}
             </div>
