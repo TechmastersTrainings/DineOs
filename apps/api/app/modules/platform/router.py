@@ -793,6 +793,10 @@ async def delete_restaurant(
     rest_code = restaurant.restaurant_code
     rest_name = restaurant.name
     if db.bind and db.bind.dialect.name == "postgresql":
+        # Clear order_items first because OrderItem.menu_item_id uses ON DELETE RESTRICT.
+        from app.models.ordering import OrderItem
+
+        await db.execute(OrderItem.__table__.delete().where(OrderItem.restaurant_id == restaurant_id))
         await db.execute(Restaurant.__table__.delete().where(Restaurant.id == restaurant_id))
     else:
         for tbl in reversed(Base.metadata.sorted_tables):
