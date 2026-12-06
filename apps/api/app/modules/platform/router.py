@@ -792,12 +792,15 @@ async def delete_restaurant(
 
     rest_code = restaurant.restaurant_code
     rest_name = restaurant.name
-    for tbl in reversed(Base.metadata.sorted_tables):
-        if tbl.name == "restaurants":
-            continue
-        if "restaurant_id" in tbl.c:
-            await db.execute(tbl.delete().where(tbl.c.restaurant_id == restaurant_id))
-    await db.execute(Restaurant.__table__.delete().where(Restaurant.id == restaurant_id))
+    if db.bind and db.bind.dialect.name == "postgresql":
+        await db.execute(Restaurant.__table__.delete().where(Restaurant.id == restaurant_id))
+    else:
+        for tbl in reversed(Base.metadata.sorted_tables):
+            if tbl.name == "restaurants":
+                continue
+            if "restaurant_id" in tbl.c:
+                await db.execute(tbl.delete().where(tbl.c.restaurant_id == restaurant_id))
+        await db.execute(Restaurant.__table__.delete().where(Restaurant.id == restaurant_id))
     await record_audit_log(
         db,
         restaurant_id=None,

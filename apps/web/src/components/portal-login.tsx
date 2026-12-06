@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -18,7 +18,7 @@ import {
   Utensils,
 } from "lucide-react";
 import { Alert, Button, Card } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, warmBackend } from "@/lib/api";
 import { AuthUser, useAuthStore } from "@/stores/auth";
 
 const loginSchema = z.object({
@@ -80,6 +80,10 @@ export function PortalLogin({
   const setSession = useAuthStore((s) => s.setSession);
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    warmBackend();
+  }, []);
 
   const meta = PORTAL_META[portal];
   const PortalIcon = meta.icon;

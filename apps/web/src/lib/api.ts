@@ -1,10 +1,15 @@
 import { useAuthStore } from "@/stores/auth";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+const API_ROOT = API_URL.replace(/\/api\/v1\/?$/, "");
 
 let refreshPromise: Promise<string | null> | null = null;
 
-async function refreshAccessToken(): Promise<string | null> {
+export function warmBackend(): void {
+  fetch(`${API_ROOT}/health/live`, { mode: "cors", cache: "no-store" }).catch(() => undefined);
+}
+
+export async function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
     refreshPromise = fetch(`${API_URL}/auth/refresh`, {
       method: "POST",

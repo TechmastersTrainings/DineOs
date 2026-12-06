@@ -1,8 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ShieldAlert } from "lucide-react";
+import { Loader2, ShieldAlert } from "lucide-react";
 import { Card } from "@/components/ui";
+import { refreshAccessToken } from "@/lib/api";
 import { portalLabelForRole, portalPathForRole } from "@/lib/portal";
 import { useAuthStore } from "@/stores/auth";
 
@@ -20,6 +22,37 @@ export function PortalGuard({
   children: React.ReactNode;
 }) {
   const user = useAuthStore((s) => s.user);
+  const hasHydrated = useAuthStore((s) => s.hasHydrated);
+  const [checkingRefresh, setCheckingRefresh] = useState(false);
+  const [refreshAttempted, setRefreshAttempted] = useState(false);
+
+  useEffect(() => {
+    if (!hasHydrated || user || refreshAttempted) return;
+    let cancelled = false;
+    setCheckingRefresh(true);
+    refreshAccessToken()
+      .catch(() => null)
+      .finally(() => {
+        if (!cancelled) {
+          setCheckingRefresh(false);
+          setRefreshAttempted(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasHydrated, user, refreshAttempted]);
+
+  if (!hasHydrated || (!user && checkingRefresh)) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center p-6 ${dark ? "bg-[#070B14] text-white" : "bg-[#F7F4EE] text-[#171614]"}`}>
+        <div className="flex items-center gap-2.5 text-sm font-medium opacity-80">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Restoring session...
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return (

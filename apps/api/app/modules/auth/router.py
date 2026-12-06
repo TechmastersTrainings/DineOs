@@ -12,9 +12,9 @@ from app.core.dependencies import TenantContext, get_current_tenant
 from app.core.security import (
     create_access_token,
     generate_refresh_token,
-    hash_password,
+    hash_password_async,
     hash_token,
-    verify_password,
+    verify_password_async,
 )
 from app.models.foundation import Branch, Permission, RefreshToken, Restaurant, Role, Staff, User
 from app.modules.audit.service import record_audit_log
@@ -144,7 +144,7 @@ async def onboard_restaurant(
         email=payload.owner_email.lower(),
         full_name=payload.owner_name.strip(),
         phone=payload.owner_phone,
-        password_hash=hash_password(payload.password),
+        password_hash=await hash_password_async(payload.password),
     )
     db.add(user)
     await db.flush()
@@ -212,7 +212,7 @@ async def login(payload: LoginRequest, response: Response, db: AsyncSession = De
             select(User).where(User.email == payload.email.lower(), User.deleted_at.is_(None))
         )
     ).scalar_one_or_none()
-    if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
+    if not user or not user.is_active or not await verify_password_async(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
     role_name, restaurant_id, branch_ids, perms = await _load_user_membership(db, user)

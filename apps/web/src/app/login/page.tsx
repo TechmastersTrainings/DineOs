@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -8,7 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { ShieldCheck, Utensils } from "lucide-react";
 import { Alert, Button, Card } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, warmBackend } from "@/lib/api";
 import { portalPathForRole } from "@/lib/portal";
 import { AuthUser, useAuthStore } from "@/stores/auth";
 
@@ -23,6 +23,10 @@ export default function LoginPage() {
   const router = useRouter();
   const setSession = useAuthStore((s) => s.setSession);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    warmBackend();
+  }, []);
 
   const {
     register,

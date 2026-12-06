@@ -129,24 +129,50 @@ export default function SuperAdminPage() {
   const updateStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) =>
       apiFetch(`/admin/restaurants/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+    onMutate: async ({ id, status }) => {
+      await queryClient.cancelQueries({ queryKey: ["admin-overview"] });
+      const prev = queryClient.getQueryData<AdminOverview>(["admin-overview"]);
+      if (prev) {
+        queryClient.setQueryData<AdminOverview>(["admin-overview"], {
+          ...prev,
+          restaurants: prev.restaurants.map((r) => (r.id === id ? { ...r, status } : r)),
+        });
+      }
+      return { prev };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["admin-overview"], ctx.prev);
+      setNotice({ type: "error", message: err instanceof Error ? err.message : "Failed" });
+    },
     onSuccess: () => {
       setNotice({ type: "success", message: "Restaurant status updated & audited." });
-      queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
     },
-    onError: (err) => setNotice({ type: "error", message: err instanceof Error ? err.message : "Failed" }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin-overview"] }),
   });
 
   const deleteRestaurant = useMutation({
     mutationFn: (id: string) => apiFetch(`/admin/restaurants/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
+    onMutate: async (id) => {
       setConfirmDelete(null);
-      setNotice({ type: "success", message: "Restaurant deleted and audited." });
-      queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+      await queryClient.cancelQueries({ queryKey: ["admin-overview"] });
+      const prev = queryClient.getQueryData<AdminOverview>(["admin-overview"]);
+      if (prev) {
+        queryClient.setQueryData<AdminOverview>(["admin-overview"], {
+          ...prev,
+          total_restaurants: Math.max(0, prev.total_restaurants - 1),
+          restaurants: prev.restaurants.filter((r) => r.id !== id),
+        });
+      }
+      return { prev };
     },
-    onError: (err) => {
-      setConfirmDelete(null);
+    onSuccess: () => {
+      setNotice({ type: "success", message: "Restaurant deleted and audited." });
+    },
+    onError: (err, _id, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["admin-overview"], ctx.prev);
       setNotice({ type: "error", message: err instanceof Error ? err.message : "Delete failed" });
     },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin-overview"] }),
   });
 
   const assignPlan = useMutation({
