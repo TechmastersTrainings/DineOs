@@ -79,6 +79,8 @@ async def list_kds_tickets(
         .where(KitchenTicket.restaurant_id == ctx.restaurant_id)
         .order_by(KitchenTicket.created_at.asc())
     )
+    if ctx.branch_ids:
+        stmt = stmt.where(KitchenTicket.branch_id.in_(ctx.branch_ids))
     if not include_completed:
         stmt = stmt.where(KitchenTicket.status.in_(["PENDING", "ACCEPTED", "PREPARING", "READY"]))
 

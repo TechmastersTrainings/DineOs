@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 import qrcode
 import qrcode.image.svg
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -86,12 +86,14 @@ async def _get_active_session_and_cart(db: AsyncSession, restaurant_id: uuid.UUI
 
     session = (
         await db.execute(
-            select(TableSession).where(
+            select(TableSession)
+            .where(
                 TableSession.table_id == table.id,
                 TableSession.status != "CLOSED",
             )
+            .order_by(TableSession.opened_at.desc())
         )
-    ).scalar_one_or_none()
+    ).scalars().first()
     if not session:
         return table, None, None
 
@@ -104,8 +106,9 @@ async def _get_active_session_and_cart(db: AsyncSession, restaurant_id: uuid.UUI
                 SharedCart.status.in_(["ACTIVE", "UNDER_REVIEW", "CONFIRMED"]),
                 SharedCart.deleted_at.is_(None),
             )
+            .order_by(SharedCart.created_at.desc())
         )
-    ).scalar_one_or_none()
+    ).scalars().first()
     return table, session, cart
 
 
@@ -140,6 +143,33 @@ def _serialize_cart(cart: SharedCart | None) -> dict | None:
             for i in items
         ],
     }
+
+
+@router.get("/menu-items")
+async def list_waiter_menu_items(
+    ctx: TenantContext = Depends(require_permissions("orders:read")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(MenuItem)
+            .where(
+                MenuItem.restaurant_id == ctx.restaurant_id,
+                MenuItem.deleted_at.is_(None),
+                MenuItem.is_available.is_(True),
+            )
+            .order_by(MenuItem.name.asc())
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": m.id,
+            "name": m.name,
+            "base_price": float(m.base_price),
+            "dietary_tag": m.dietary_tag,
+        }
+        for m in rows
+    ]
 
 
 @router.get("/overview")
@@ -728,6 +758,35 @@ async def mark_order_served(
     return {"order_id": order.id, "status": "SERVED"}
 
 
+@router.post("/requests/{request_id}/acknowledge")
+async def acknowledge_service_request(
+    request_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
+    db: AsyncSession = Depends(get_db),
+):
+    req = (
+        await db.execute(
+            select(ServiceRequest).where(
+                ServiceRequest.id == request_id,
+                ServiceRequest.restaurant_id == ctx.restaurant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not req:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service request not found")
+
+    if req.status == "OPEN":
+        req.status = "ACKNOWLEDGED"
+        await db.commit()
+        await hub.broadcast(
+            ctx.restaurant_id,
+            req.branch_id,
+            "service.acknowledged",
+            {"request_id": str(req.id)},
+        )
+    return {"id": req.id, "status": req.status}
+
+
 @router.post("/requests/{request_id}/resolve")
 async def resolve_service_request(
     request_id: uuid.UUID,
@@ -867,11 +926,21 @@ async def waiter_collect_payment_and_generate_bill(
         inv.paid_amount = inv.total_amount
         inv.payment_status = "PAID"
 
+    now = datetime.now(UTC)
     sess.status = "CLOSED"
-    sess.closed_at = datetime.now(UTC)
+    sess.closed_at = now
     table.status = "AVAILABLE"
     table.assigned_waiter_id = None
     table.previous_waiter_name = None
+
+    await db.execute(
+        update(ServiceRequest)
+        .where(
+            ServiceRequest.table_session_id == sess.id,
+            ServiceRequest.status.in_(["OPEN", "ACKNOWLEDGED"]),
+        )
+        .values(status="RESOLVED", resolved_by_user_id=ctx.user_id, resolved_at=now)
+    )
 
     await record_audit_log(
         db,
@@ -886,8 +955,15 @@ async def waiter_collect_payment_and_generate_bill(
     await hub.broadcast_session(sess.id, "table.session.closed", {"invoice_number": inv.invoice_number})
     await hub.broadcast(ctx.restaurant_id, table.branch_id, "payment.completed", {"invoice_number": inv.invoice_number})
 
-    restaurant = (await db.execute(select(Restaurant).where(Restaurant.id == ctx.restaurant_id))).scalar_one()
-    branch = (await db.execute(select(Branch).where(Branch.id == table.branch_id))).scalar_one_or_none()
+    meta_row = (
+        await db.execute(
+            select(Restaurant.name, Branch.name)
+            .outerjoin(Branch, Branch.id == table.branch_id)
+            .where(Restaurant.id == ctx.restaurant_id)
+        )
+    ).first()
+    restaurant_name = meta_row[0] if meta_row else "DineOS"
+    branch_name = meta_row[1] if meta_row else None
     guest_rows = (
         await db.execute(
             select(TableSessionGuest)
@@ -900,8 +976,8 @@ async def waiter_collect_payment_and_generate_bill(
     return {
         "invoice_id": inv.id,
         "invoice_number": inv.invoice_number,
-        "restaurant_name": restaurant.name,
-        "branch_name": branch.name if branch else None,
+        "restaurant_name": restaurant_name,
+        "branch_name": branch_name,
         "table_number": table.table_number,
         "customer_name": primary_guest.guest_name if primary_guest else None,
         "customer_whatsapp": primary_guest.whatsapp_number if primary_guest else None,
@@ -926,9 +1002,18 @@ async def waiter_reset_table(
     await _ensure_table_unlocked_or_owned(db, table, ctx.user_id)
     closed_session_id = None
     if sess:
+        now = datetime.now(UTC)
         closed_session_id = sess.id
         sess.status = "CLOSED"
-        sess.closed_at = datetime.now(UTC)
+        sess.closed_at = now
+        await db.execute(
+            update(ServiceRequest)
+            .where(
+                ServiceRequest.table_session_id == sess.id,
+                ServiceRequest.status.in_(["OPEN", "ACKNOWLEDGED"]),
+            )
+            .values(status="RESOLVED", resolved_by_user_id=ctx.user_id, resolved_at=now)
+        )
     table.status = "AVAILABLE"
     table.assigned_waiter_id = None
     table.previous_waiter_name = None

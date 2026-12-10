@@ -186,7 +186,7 @@ export function InteractivePlatformShowcase() {
           <div className="grid items-center gap-10 md:grid-cols-2">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-[#2D6A4F]">
-                For Owners &amp; Cashiers
+                For Owners &amp; Managers
               </p>
               <h3 className="mt-2 font-serif text-3xl text-[#171614]">
                 One final bill and clear daily sales.

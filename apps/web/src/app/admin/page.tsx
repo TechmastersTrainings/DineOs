@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -85,36 +85,49 @@ export default function SuperAdminPage() {
   const { user, clearSession } = useAuthStore();
   const [tab, setTab] = useState<"overview" | "incidents" | "support" | "plans" | "health" | "audit">("overview");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [planName, setPlanName] = useState("");
   const [planPrice, setPlanPrice] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string; restaurant_code: string | null } | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const isSuperAdmin = Boolean(user && user.role === "SUPER_ADMIN");
+  const overviewKey = ["admin-overview", debouncedSearch, statusFilter] as const;
 
   const overviewQuery = useQuery({
-    queryKey: ["admin-overview", search, statusFilter],
+    queryKey: overviewKey,
     queryFn: () => {
       const params = new URLSearchParams();
-      if (search.trim()) params.set("q", search.trim());
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
       if (statusFilter !== "ALL") params.set("status_filter", statusFilter);
       const qs = params.toString();
       return apiFetch<AdminOverview>(`/admin/overview${qs ? `?${qs}` : ""}`);
     },
     enabled: isSuperAdmin,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
 
   const incidentsQuery = useQuery({
     queryKey: ["admin-incidents"],
     queryFn: () => apiFetch<IncidentRow[]>("/admin/incidents"),
     enabled: isSuperAdmin && (tab === "incidents" || tab === "overview"),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
 
   const ticketsQuery = useQuery({
     queryKey: ["admin-support-tickets"],
     queryFn: () => apiFetch<SupportTicketRow[]>("/admin/support-tickets"),
     enabled: isSuperAdmin && tab === "support",
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
 
   const healthQuery = useQuery({
@@ -124,6 +137,8 @@ export default function SuperAdminPage() {
         "/admin/health",
       ),
     enabled: isSuperAdmin && tab === "health",
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
 
   const updateStatus = useMutation({
@@ -131,9 +146,9 @@ export default function SuperAdminPage() {
       apiFetch(`/admin/restaurants/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
     onMutate: async ({ id, status }) => {
       await queryClient.cancelQueries({ queryKey: ["admin-overview"] });
-      const prev = queryClient.getQueryData<AdminOverview>(["admin-overview"]);
+      const prev = queryClient.getQueryData<AdminOverview>(overviewKey);
       if (prev) {
-        queryClient.setQueryData<AdminOverview>(["admin-overview"], {
+        queryClient.setQueryData<AdminOverview>(overviewKey, {
           ...prev,
           restaurants: prev.restaurants.map((r) => (r.id === id ? { ...r, status } : r)),
         });
@@ -141,7 +156,7 @@ export default function SuperAdminPage() {
       return { prev };
     },
     onError: (err, _vars, ctx) => {
-      if (ctx?.prev) queryClient.setQueryData(["admin-overview"], ctx.prev);
+      if (ctx?.prev) queryClient.setQueryData(overviewKey, ctx.prev);
       setNotice({ type: "error", message: err instanceof Error ? err.message : "Failed" });
     },
     onSuccess: () => {
@@ -155,9 +170,9 @@ export default function SuperAdminPage() {
     onMutate: async (id) => {
       setConfirmDelete(null);
       await queryClient.cancelQueries({ queryKey: ["admin-overview"] });
-      const prev = queryClient.getQueryData<AdminOverview>(["admin-overview"]);
+      const prev = queryClient.getQueryData<AdminOverview>(overviewKey);
       if (prev) {
-        queryClient.setQueryData<AdminOverview>(["admin-overview"], {
+        queryClient.setQueryData<AdminOverview>(overviewKey, {
           ...prev,
           total_restaurants: Math.max(0, prev.total_restaurants - 1),
           restaurants: prev.restaurants.filter((r) => r.id !== id),
@@ -169,7 +184,7 @@ export default function SuperAdminPage() {
       setNotice({ type: "success", message: "Restaurant deleted and audited." });
     },
     onError: (err, _id, ctx) => {
-      if (ctx?.prev) queryClient.setQueryData(["admin-overview"], ctx.prev);
+      if (ctx?.prev) queryClient.setQueryData(overviewKey, ctx.prev);
       setNotice({ type: "error", message: err instanceof Error ? err.message : "Delete failed" });
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin-overview"] }),
@@ -199,6 +214,7 @@ export default function SuperAdminPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-incidents"] });
       queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
     },
+    onError: (err) => setNotice({ type: "error", message: err instanceof Error ? err.message : "Failed to update incident" }),
   });
 
   const updateTicketStatus = useMutation({
@@ -209,6 +225,7 @@ export default function SuperAdminPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-support-tickets"] });
       queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
     },
+    onError: (err) => setNotice({ type: "error", message: err instanceof Error ? err.message : "Failed to update ticket" }),
   });
 
   const createPlan = useMutation({
@@ -223,6 +240,7 @@ export default function SuperAdminPage() {
       setNotice({ type: "success", message: "Subscription plan created." });
       queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
     },
+    onError: (err) => setNotice({ type: "error", message: err instanceof Error ? err.message : "Failed to create plan" }),
   });
 
   const handleLogout = async () => {

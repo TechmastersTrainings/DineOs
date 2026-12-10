@@ -42,8 +42,30 @@ export async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
-export async function apiRawFetch(path: string, init: RequestInit = {}): Promise<Response> {
+function isTokenExpiringSoon(token: string, bufferSeconds = 30): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return false;
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now() + bufferSeconds * 1000;
+  } catch {
+    return false;
+  }
+}
+
+export async function ensureFreshAccessToken(): Promise<string | null> {
   const token = useAuthStore.getState().accessToken;
+  if (token && !isTokenExpiringSoon(token)) return token;
+  if (!token) return null;
+  return refreshAccessToken();
+}
+
+export async function apiRawFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  let token = useAuthStore.getState().accessToken;
+  if (token && !path.startsWith("/auth/") && isTokenExpiringSoon(token)) {
+    token = await refreshAccessToken();
+  }
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type") && init.body) {
     headers.set("Content-Type", "application/json");

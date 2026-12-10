@@ -11,9 +11,11 @@ import {
   ExternalLink,
   LifeBuoy,
   LogOut,
+  Pencil,
   Plus,
   QrCode,
   RefreshCw,
+  Trash2,
   Users,
   Utensils,
   X,
@@ -55,42 +57,60 @@ export default function DashboardPage() {
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
   const [itemCatId, setItemCatId] = useState("");
+  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editItemName, setEditItemName] = useState("");
+  const [editItemPrice, setEditItemPrice] = useState("");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   const currentRestQuery = useQuery({
     queryKey: ["current-restaurant"],
     queryFn: () => apiFetch<{ id: string; restaurant_code: string | null; name: string; status: string }>("/restaurants/current"),
     enabled: Boolean(user),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
   const supportTicketsQuery = useQuery({
     queryKey: ["my-support-tickets"],
     queryFn: () => apiFetch<{ id: string; ticket_code: string; subject: string; priority: string; status: string; created_at: string }[]>("/restaurants/support-tickets"),
     enabled: Boolean(user && section === "support"),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
   const branchesQuery = useQuery({
     queryKey: ["branches"],
     queryFn: () => apiFetch<Branch[]>("/restaurants/branches"),
     enabled: Boolean(user && (section === "branches" || section === "staff" || section === "tables")),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
   const staffQuery = useQuery({
     queryKey: ["staff"],
     queryFn: () => apiFetch<StaffMember[]>("/staff"),
     enabled: Boolean(user && section === "staff"),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
   const tablesQuery = useQuery({
     queryKey: ["tables"],
     queryFn: () => apiFetch<DiningTable[]>("/tables"),
     enabled: Boolean(user && section === "tables"),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
   const catsQuery = useQuery({
     queryKey: ["menu-cats"],
     queryFn: () => apiFetch<Category[]>("/menu/categories"),
     enabled: Boolean(user && section === "menu"),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
   const itemsQuery = useQuery({
     queryKey: ["menu-items"],
     queryFn: () => apiFetch<MenuItem[]>("/menu/items"),
     enabled: Boolean(user && section === "menu"),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
   const analyticsQuery = useQuery({
     queryKey: ["owner-analytics", analyticsPeriod],
@@ -110,7 +130,11 @@ export default function DashboardPage() {
         reviews: { id: string; rating: number; comment: string | null }[];
       }>(`/analytics/overview?period=${analyticsPeriod}`),
     enabled: Boolean(user && section === "analytics"),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   });
+
+  const activeBranchId = selectedBranchId || branchesQuery.data?.[0]?.id || "";
 
   const createBranch = useMutation({
     mutationFn: () => apiFetch("/restaurants/branches", { method: "POST", body: JSON.stringify({ name: branchName, code: branchCode }) }),
@@ -127,7 +151,7 @@ export default function DashboardPage() {
           email: staffEmail,
           password: staffPassword,
           role_name: staffRole,
-          branch_ids: branchesQuery.data?.[0]?.id ? [branchesQuery.data[0].id] : [],
+          branch_ids: activeBranchId ? [activeBranchId] : [],
         }),
       }),
     onSuccess: () => {
@@ -140,8 +164,18 @@ export default function DashboardPage() {
     onError: (err) => setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed" }),
   });
 
+  const toggleStaffActive = useMutation({
+    mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) =>
+      apiFetch(`/staff/${id}`, { method: "PATCH", body: JSON.stringify({ is_active }) }),
+    onSuccess: (_res, vars) => {
+      setFeedback({ type: "success", message: vars.is_active ? "Staff account activated." : "Staff account deactivated." });
+      queryClient.invalidateQueries({ queryKey: ["staff"] });
+    },
+    onError: (err) => setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed to update staff" }),
+  });
+
   const createTable = useMutation({
-    mutationFn: () => apiFetch("/tables", { method: "POST", body: JSON.stringify({ branch_id: branchesQuery.data?.[0]?.id, table_number: tableNum, zone: tableZone || null, capacity: 4 }) }),
+    mutationFn: () => apiFetch("/tables", { method: "POST", body: JSON.stringify({ branch_id: activeBranchId, table_number: tableNum, zone: tableZone || null, capacity: 4 }) }),
     onSuccess: () => { setTableNum(""); setTableZone(""); setFeedback({ type: "success", message: "Table & live QR created." }); queryClient.invalidateQueries({ queryKey: ["tables"] }); },
     onError: (err) => setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed" }),
   });
@@ -161,6 +195,7 @@ export default function DashboardPage() {
   const createCat = useMutation({
     mutationFn: () => apiFetch("/menu/categories", { method: "POST", body: JSON.stringify({ name: catName }) }),
     onSuccess: () => { setCatName(""); setFeedback({ type: "success", message: "Category added." }); queryClient.invalidateQueries({ queryKey: ["menu-cats"] }); },
+    onError: (err) => setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed to add category" }),
   });
 
   const createItem = useMutation({
@@ -173,7 +208,43 @@ export default function DashboardPage() {
     mutationFn: ({ id, is_available }: { id: string; is_available: boolean }) =>
       apiFetch(`/menu/items/${id}/availability`, { method: "PATCH", body: JSON.stringify({ is_available }) }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["menu-items"] }),
+    onError: (err) => setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed to update availability" }),
   });
+
+  const updateItem = useMutation({
+    mutationFn: ({ id, name, base_price }: { id: string; name: string; base_price: number }) =>
+      apiFetch(`/menu/items/${id}`, { method: "PATCH", body: JSON.stringify({ name, base_price }) }),
+    onSuccess: () => {
+      setEditingItemId(null);
+      setFeedback({ type: "success", message: "Menu item updated." });
+      queryClient.invalidateQueries({ queryKey: ["menu-items"] });
+    },
+    onError: (err) => setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed to update item" }),
+  });
+
+  const deleteItem = useMutation({
+    mutationFn: (id: string) => apiFetch(`/menu/items/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setFeedback({ type: "success", message: "Menu item removed." });
+      queryClient.invalidateQueries({ queryKey: ["menu-items"] });
+    },
+    onError: (err) => setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed to delete item" }),
+  });
+
+  const exportOrdersCsv = async () => {
+    const res = await apiRawFetch("/analytics/export/orders.csv");
+    if (!res.ok) {
+      setFeedback({ type: "error", message: "Could not export orders CSV." });
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "dineos-orders-report.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const createSupportTicket = useMutation({
     mutationFn: () =>
@@ -287,6 +358,17 @@ export default function DashboardPage() {
               </div>
 
               <form onSubmit={(e) => { e.preventDefault(); createTable.mutate(); }} className="mb-5 flex flex-wrap gap-2">
+                {(branchesQuery.data?.length ?? 0) > 1 && (
+                  <select
+                    value={activeBranchId}
+                    onChange={(e) => setSelectedBranchId(e.target.value)}
+                    className="h-9 rounded-md border border-[#CBD5E1] bg-white px-2 text-sm"
+                  >
+                    {branchesQuery.data?.map((b) => (
+                      <option key={b.id} value={b.id}>{b.name}</option>
+                    ))}
+                  </select>
+                )}
                 <input value={tableNum} onChange={(e) => setTableNum(e.target.value)} placeholder="Table # (e.g. 03)" required className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
                 <input value={tableZone} onChange={(e) => setTableZone(e.target.value)} placeholder="Zone (e.g. Patio)" className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
                 <Button type="submit" size="sm" loading={createTable.isPending}><Plus className="h-4 w-4" /> Create Table &amp; QR</Button>
@@ -341,10 +423,16 @@ export default function DashboardPage() {
                 <input type="email" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} placeholder="Staff email" required className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
                 <input type="password" value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} placeholder="Password (8+)" required minLength={8} className="h-9 rounded-md border border-[#CBD5E1] px-3 text-sm" />
                 <div className="flex gap-2">
+                  {(branchesQuery.data?.length ?? 0) > 1 && (
+                    <select value={activeBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} className="h-9 rounded-md border border-[#CBD5E1] bg-white px-2 text-sm">
+                      {branchesQuery.data?.map((b) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                  )}
                   <select value={staffRole} onChange={(e) => setStaffRole(e.target.value)} className="h-9 flex-1 rounded-md border border-[#CBD5E1] bg-white px-2 text-sm">
                     <option value="WAITER">Waiter</option>
                     <option value="KITCHEN">Kitchen</option>
-                    <option value="CASHIER">Cashier</option>
                     <option value="MANAGER">Manager</option>
                     <option value="ADMIN">Admin</option>
                     <option value="ACCOUNTANT">Accountant</option>
@@ -362,7 +450,17 @@ export default function DashboardPage() {
                       </div>
                       <div className="text-xs text-[#615D56]">{s.email}</div>
                     </div>
-                    <Badge tone="info">{s.role}</Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={s.is_active ? "info" : "neutral"}>{s.role}</Badge>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={toggleStaffActive.isPending}
+                        onClick={() => toggleStaffActive.mutate({ id: s.id, is_active: !s.is_active })}
+                      >
+                        {s.is_active ? "Deactivate" : "Activate"}
+                      </Button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -413,11 +511,49 @@ export default function DashboardPage() {
                 </form>
                 <ul className="divide-y divide-[#E4DFD5]">
                   {itemsQuery.data?.map((i) => (
-                    <li key={i.id} className="flex items-center justify-between py-2.5 text-sm">
-                      <div><span className="font-semibold">{i.name}</span> <span className="tabular-nums text-[#615D56]">₹{i.base_price.toFixed(2)}</span></div>
-                      <Button variant="outline" size="sm" onClick={() => toggleItem.mutate({ id: i.id, is_available: !i.is_available })}>
-                        {i.is_available ? "Available" : "Sold Out"}
-                      </Button>
+                    <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                      {editingItemId === i.id ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            updateItem.mutate({ id: i.id, name: editItemName, base_price: Number(editItemPrice) });
+                          }}
+                          className="flex flex-1 flex-wrap items-center gap-2"
+                        >
+                          <input value={editItemName} onChange={(e) => setEditItemName(e.target.value)} required className="h-8 flex-1 rounded border border-[#CBD5E1] px-2 text-xs" />
+                          <input type="number" step="0.01" value={editItemPrice} onChange={(e) => setEditItemPrice(e.target.value)} required className="h-8 w-24 rounded border border-[#CBD5E1] px-2 text-xs" />
+                          <Button type="submit" size="sm" loading={updateItem.isPending}>Save</Button>
+                          <Button type="button" variant="outline" size="sm" onClick={() => setEditingItemId(null)}>Cancel</Button>
+                        </form>
+                      ) : (
+                        <>
+                          <div><span className="font-semibold">{i.name}</span> <span className="tabular-nums text-[#615D56]">₹{i.base_price.toFixed(2)}</span></div>
+                          <div className="flex items-center gap-1.5">
+                            <Button variant="outline" size="sm" onClick={() => toggleItem.mutate({ id: i.id, is_available: !i.is_available })}>
+                              {i.is_available ? "Available" : "Sold Out"}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setEditingItemId(i.id);
+                                setEditItemName(i.name);
+                                setEditItemPrice(String(i.base_price));
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-rose-600 hover:bg-rose-50"
+                              onClick={() => deleteItem.mutate(i.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -429,7 +565,11 @@ export default function DashboardPage() {
             <div className="space-y-6 animate-fade-up">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h1 className="text-lg font-bold">Revenue &amp; Operational Analytics</h1>
-                <div className="flex gap-1.5 rounded-lg border border-[#E4DFD5] bg-white p-1 text-xs font-semibold">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={exportOrdersCsv}>
+                    <Download className="h-3.5 w-3.5" /> Export CSV
+                  </Button>
+                  <div className="flex gap-1.5 rounded-lg border border-[#E4DFD5] bg-white p-1 text-xs font-semibold">
                   {[
                     { id: "today", label: "Today" },
                     { id: "7d", label: "7 Days" },
@@ -446,6 +586,7 @@ export default function DashboardPage() {
                       {p.label}
                     </button>
                   ))}
+                </div>
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">

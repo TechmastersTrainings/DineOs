@@ -52,38 +52,49 @@ async def list_tables(
         stmt = stmt.where(DiningTable.branch_id == branch_id)
     tables = (await db.execute(stmt.order_by(DiningTable.table_number.asc()))).scalars().all()
 
-    result = []
-    for t in tables:
-        qr = (
+    table_ids = [t.id for t in tables]
+    qr_by_table: dict[uuid.UUID, str] = {}
+    session_by_table: dict[uuid.UUID, uuid.UUID] = {}
+
+    if table_ids:
+        qr_rows = (
             await db.execute(
-                select(TableQRToken).where(
-                    TableQRToken.table_id == t.id,
+                select(TableQRToken.table_id, TableQRToken.token).where(
+                    TableQRToken.table_id.in_(table_ids),
                     TableQRToken.is_active.is_(True),
                 )
             )
-        ).scalar_one_or_none()
-        active_session = (
+        ).all()
+        for tid, tok in qr_rows:
+            qr_by_table.setdefault(tid, tok)
+
+        sess_rows = (
             await db.execute(
-                select(TableSession).where(
-                    TableSession.table_id == t.id,
-                    TableSession.status.in_(["OPEN", "BILL_REQUESTED"]),
+                select(TableSession.table_id, TableSession.id)
+                .where(
+                    TableSession.table_id.in_(table_ids),
+                    TableSession.status != "CLOSED",
                 )
+                .order_by(TableSession.opened_at.desc())
             )
-        ).scalar_one_or_none()
-        result.append(
-            {
-                "id": t.id,
-                "branch_id": t.branch_id,
-                "table_number": t.table_number,
-                "zone": t.zone,
-                "capacity": t.capacity,
-                "status": t.status,
-                "is_active": t.is_active,
-                "qr_token": qr.token if qr else None,
-                "active_session_id": active_session.id if active_session else None,
-            }
-        )
-    return result
+        ).all()
+        for tid, sid in sess_rows:
+            session_by_table.setdefault(tid, sid)
+
+    return [
+        {
+            "id": t.id,
+            "branch_id": t.branch_id,
+            "table_number": t.table_number,
+            "zone": t.zone,
+            "capacity": t.capacity,
+            "status": t.status,
+            "is_active": t.is_active,
+            "qr_token": qr_by_table.get(t.id),
+            "active_session_id": session_by_table.get(t.id),
+        }
+        for t in tables
+    ]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

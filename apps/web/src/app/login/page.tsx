@@ -125,8 +125,7 @@ export default function LoginPage() {
             <div className="mt-4 rounded-md bg-[#F7F4EE] p-3 text-xs text-[#615D56]">
               <strong className="text-[#171614]">Staff Portals (Separate Login):</strong>{" "}
               <Link href="/waiter/login" className="font-semibold text-[#C84B31] hover:underline">Waiter Login</Link> •{" "}
-              <Link href="/kds/login" className="font-semibold text-[#C84B31] hover:underline">Kitchen Login</Link> •{" "}
-              <Link href="/pos/login" className="font-semibold text-[#C84B31] hover:underline">Cashier Login</Link>
+              <Link href="/kds/login" className="font-semibold text-[#C84B31] hover:underline">Kitchen Login</Link>
             </div>
 
             <p className="mt-4 text-center text-xs text-[#615D56]">

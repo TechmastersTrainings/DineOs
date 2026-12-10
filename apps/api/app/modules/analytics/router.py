@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -33,34 +33,50 @@ async def get_owner_overview(
     elif period == "30d":
         cutoff = now - timedelta(days=30)
 
-    order_stmt = select(Order).where(Order.restaurant_id == ctx.restaurant_id, Order.deleted_at.is_(None))
+    order_agg_stmt = select(
+        func.count(Order.id),
+        func.coalesce(func.sum(Order.total_amount), 0),
+        func.count(case((Order.status.in_(["PENDING", "ACCEPTED", "PREPARING", "READY"]), 1))),
+        func.count(case((Order.status == "SERVED", 1))),
+    ).where(
+        Order.restaurant_id == ctx.restaurant_id,
+        Order.deleted_at.is_(None),
+        Order.status != "CANCELLED",
+    )
     if cutoff:
-        order_stmt = order_stmt.where(Order.created_at >= cutoff)
-    orders = (await db.execute(order_stmt)).scalars().all()
-
-    active_orders = [o for o in orders if o.status != "CANCELLED"]
-    total_sales = sum((Decimal(o.total_amount) for o in active_orders), Decimal("0.00"))
-    total_orders = len(active_orders)
+        order_agg_stmt = order_agg_stmt.where(Order.created_at >= cutoff)
+    total_orders, total_sales_raw, pending_orders, completed_orders = (await db.execute(order_agg_stmt)).one()
+    total_orders = int(total_orders or 0)
+    total_sales = Decimal(total_sales_raw or 0).quantize(Decimal("0.01"))
     aov = (total_sales / total_orders).quantize(Decimal("0.01")) if total_orders > 0 else Decimal("0.00")
-    pending_orders = sum(1 for o in active_orders if o.status in {"PENDING", "ACCEPTED", "PREPARING", "READY"})
-    completed_orders = sum(1 for o in active_orders if o.status == "SERVED")
+    pending_orders = int(pending_orders or 0)
+    completed_orders = int(completed_orders or 0)
 
-    tables = (
+    total_tables, active_tables = (
         await db.execute(
-            select(DiningTable).where(DiningTable.restaurant_id == ctx.restaurant_id, DiningTable.deleted_at.is_(None))
+            select(
+                func.count(DiningTable.id),
+                func.count(case((DiningTable.status != "AVAILABLE", 1))),
+            ).where(DiningTable.restaurant_id == ctx.restaurant_id, DiningTable.deleted_at.is_(None))
         )
-    ).scalars().all()
-    active_tables = sum(1 for t in tables if t.status != "AVAILABLE")
+    ).one()
+    total_tables = int(total_tables or 0)
+    active_tables = int(active_tables or 0)
 
-    pay_stmt = select(Payment).where(Payment.restaurant_id == ctx.restaurant_id, Payment.status == "CAPTURED")
+    pay_agg_stmt = (
+        select(Payment.method, func.coalesce(func.sum(Payment.amount), 0))
+        .where(Payment.restaurant_id == ctx.restaurant_id, Payment.status == "CAPTURED")
+        .group_by(Payment.method)
+    )
     if cutoff:
-        pay_stmt = pay_stmt.where(Payment.created_at >= cutoff)
-    payments = (await db.execute(pay_stmt)).scalars().all()
+        pay_agg_stmt = pay_agg_stmt.where(Payment.created_at >= cutoff)
+    pay_rows = (await db.execute(pay_agg_stmt)).all()
     payment_summary: dict[str, float] = {}
     total_collected = Decimal("0.00")
-    for p in payments:
-        payment_summary[p.method] = round(payment_summary.get(p.method, 0.0) + float(p.amount), 2)
-        total_collected += Decimal(p.amount)
+    for method, amt in pay_rows:
+        dec_amt = Decimal(amt or 0)
+        payment_summary[method] = round(float(dec_amt), 2)
+        total_collected += dec_amt
 
     inv_stmt = (
         select(Invoice)
@@ -111,18 +127,38 @@ async def get_owner_overview(
             )
         )
     ).all()
+    waiter_stats_stmt = (
+        select(
+            Order.waiter_id,
+            func.count(func.distinct(Order.table_session_id)),
+            func.count(Order.id),
+            func.coalesce(func.sum(Order.total_amount), 0),
+        )
+        .where(
+            Order.restaurant_id == ctx.restaurant_id,
+            Order.deleted_at.is_(None),
+            Order.status == "SERVED",
+            Order.waiter_id.is_not(None),
+        )
+        .group_by(Order.waiter_id)
+    )
+    if cutoff:
+        waiter_stats_stmt = waiter_stats_stmt.where(Order.created_at >= cutoff)
+    waiter_stats_map = {
+        wid: (int(ts or 0), int(os_cnt or 0), float(Decimal(amt or 0).quantize(Decimal("0.01"))))
+        for wid, ts, os_cnt, amt in (await db.execute(waiter_stats_stmt)).all()
+    }
+
     waiter_performance = []
     for wid, wname in waiter_rows:
-        served_orders = [o for o in active_orders if o.waiter_id == wid and o.status == "SERVED"]
-        tables_served = len({o.table_session_id for o in served_orders})
-        amount_made = sum((Decimal(o.total_amount) for o in served_orders), Decimal("0.00"))
+        ts_cnt, os_cnt, amt_made = waiter_stats_map.get(wid, (0, 0, 0.0))
         waiter_performance.append(
             {
                 "waiter_id": wid,
                 "waiter_name": wname,
-                "tables_served": tables_served,
-                "orders_served": len(served_orders),
-                "total_amount_made": float(amount_made),
+                "tables_served": ts_cnt,
+                "orders_served": os_cnt,
+                "total_amount_made": amt_made,
             }
         )
 
@@ -131,7 +167,7 @@ async def get_owner_overview(
         "total_orders": total_orders,
         "average_order_value": float(aov),
         "active_tables": active_tables,
-        "total_tables": len(tables),
+        "total_tables": total_tables,
         "pending_orders": pending_orders,
         "completed_orders": completed_orders,
         "total_collected": float(total_collected.quantize(Decimal("0.01"))),

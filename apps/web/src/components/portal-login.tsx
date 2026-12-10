@@ -9,7 +9,6 @@ import { z } from "zod";
 import {
   ArrowRight,
   ChefHat,
-  CreditCard,
   Eye,
   EyeOff,
   Lock,
@@ -29,7 +28,7 @@ const loginSchema = z.object({
 type LoginForm = z.infer<typeof loginSchema>;
 
 const PORTAL_META: Record<
-  "ADMIN" | "WAITER" | "KITCHEN" | "CASHIER",
+  "ADMIN" | "WAITER" | "KITCHEN",
   {
     badge: string;
     headline: string;
@@ -49,12 +48,6 @@ const PORTAL_META: Record<
     highlights: ["Real-time WebSocket tickets", "SLA prep-time escalation", "1-tap Ready notifications"],
     icon: ChefHat,
   },
-  CASHIER: {
-    badge: "Billing & Settlement",
-    headline: "Consolidated GST invoicing, split payments, and end-of-shift reconciliation.",
-    highlights: ["Automated CGST + SGST", "UPI & Cash tracking", "Instant bill receipts"],
-    icon: CreditCard,
-  },
   ADMIN: {
     badge: "Restaurant Governance",
     headline: "Manage menus, live QR tables, staff accounts, and real-time analytics.",
@@ -70,7 +63,7 @@ export function PortalLogin({
   redirectTo,
   dark = false,
 }: {
-  portal: "ADMIN" | "WAITER" | "KITCHEN" | "CASHIER";
+  portal: "ADMIN" | "WAITER" | "KITCHEN";
   title: string;
   subtitle: string;
   redirectTo: string;

@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import { PortalGuard } from "@/components/portal-guard";
 import { Alert, Badge, Button, Card, EmptyState } from "@/components/ui";
-import { apiFetch, apiRawFetch, getWsUrl } from "@/lib/api";
+import { apiFetch, apiRawFetch, ensureFreshAccessToken, getWsUrl } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 
 interface TableCard {
@@ -164,6 +164,7 @@ export default function WaiterPage() {
     items: { item_name: string; variant_name: string | null; quantity: number; added_by_name: string }[];
   } | null>(null);
   const [transferWaiterId, setTransferWaiterId] = useState<string>("");
+  const [itemSearch, setItemSearch] = useState("");
   const [soundEnabled, setSoundEnabled] = useState(true);
   const prevAlertCountRef = useRef<number | null>(null);
 
@@ -213,25 +214,70 @@ export default function WaiterPage() {
     refetchInterval: 15_000,
   });
 
+  const menuItemsQuery = useQuery({
+    queryKey: ["waiter-menu-items"],
+    queryFn: () => apiFetch<{ id: string; name: string; base_price: number; dietary_tag: string | null }[]>("/waiter/menu-items"),
+    enabled: Boolean(user),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
   useEffect(() => {
     if (!accessToken || !primaryBranchId) return;
     const wsBase = getWsUrl();
-    const ws = new WebSocket(`${wsBase}/branches/${primaryBranchId}?token=${encodeURIComponent(accessToken)}`);
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    ws.onmessage = () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
-        if (selectedTableIdRef.current) {
-          queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableIdRef.current] });
-        }
-      }, 250);
+    let ws: WebSocket | null = null;
+    let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryMs = 1000;
+    let closedByCleanup = false;
+
+    const connect = async () => {
+      if (closedByCleanup) return;
+      const freshToken = (await ensureFreshAccessToken()) || accessToken;
+      if (closedByCleanup || !freshToken) return;
+      ws = new WebSocket(`${wsBase}/branches/${primaryBranchId}?token=${encodeURIComponent(freshToken)}`);
+      ws.onopen = () => {
+        retryMs = 1000;
+      };
+      ws.onmessage = () => {
+        if (invalidateTimer) clearTimeout(invalidateTimer);
+        invalidateTimer = setTimeout(() => {
+          queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
+          if (selectedTableIdRef.current) {
+            queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableIdRef.current] });
+          }
+        }, 250);
+      };
+      ws.onclose = () => {
+        if (closedByCleanup) return;
+        reconnectTimer = setTimeout(() => {
+          retryMs = Math.min(retryMs * 2, 10_000);
+          connect();
+        }, retryMs);
+      };
     };
+
+    connect();
     return () => {
-      if (timer) clearTimeout(timer);
-      ws.close();
+      closedByCleanup = true;
+      if (invalidateTimer) clearTimeout(invalidateTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ws?.close();
     };
   }, [accessToken, primaryBranchId, queryClient]);
+
+  const addCartItem = useMutation({
+    mutationFn: ({ tableId, menuItemId }: { tableId: string; menuItemId: string }) =>
+      apiFetch(`/waiter/tables/${tableId}/cart/items`, {
+        method: "POST",
+        body: JSON.stringify({ menu_item_id: menuItemId, quantity: 1 }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["waiter-table-detail", selectedTableId] });
+      queryClient.invalidateQueries({ queryKey: ["waiter-overview"] });
+    },
+    onError: (err) => setNotice({ type: "error", message: err instanceof Error ? err.message : "Could not add item" }),
+  });
 
   const modifyCartItem = useMutation({
     mutationFn: ({ tableId, itemId, quantity }: { tableId: string; itemId: string; quantity: number }) =>
@@ -535,6 +581,15 @@ export default function WaiterPage() {
                     return (
                       <button
                         key={t.id}
+                        onMouseEnter={() => {
+                          if (!t.is_locked_by_other) {
+                            queryClient.prefetchQuery({
+                              queryKey: ["waiter-table-detail", t.id],
+                              queryFn: () => apiFetch<TableDetail>(`/waiter/tables/${t.id}`),
+                              staleTime: 4_000,
+                            });
+                          }
+                        }}
                         onClick={() => {
                           if (t.is_locked_by_other) {
                             setLockedModal({
@@ -799,6 +854,40 @@ export default function WaiterPage() {
                         {detail.shared_cart && <Badge tone="warning">{detail.shared_cart.status}</Badge>}
                       </div>
 
+                      {(!detail.table.assigned_waiter_id || detail.table.assigned_waiter_id === user?.user_id) && (
+                        <div className="mb-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5">
+                          <input
+                            type="text"
+                            value={itemSearch}
+                            onChange={(e) => setItemSearch(e.target.value)}
+                            placeholder="Add dish for verbal order (search menu)..."
+                            className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs outline-none focus:border-zinc-400"
+                          />
+                          {itemSearch.trim().length > 0 && (
+                            <div className="mt-2 max-h-36 space-y-1 overflow-y-auto">
+                              {(menuItemsQuery.data ?? [])
+                                .filter((m) => m.name.toLowerCase().includes(itemSearch.trim().toLowerCase()))
+                                .slice(0, 8)
+                                .map((m) => (
+                                  <div key={m.id} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs border border-zinc-100">
+                                    <span className="font-medium text-zinc-900">
+                                      {m.name} <span className="text-zinc-500">• ₹{m.base_price.toFixed(0)}</span>
+                                    </span>
+                                    <Button
+                                      size="sm"
+                                      variant="olive"
+                                      disabled={addCartItem.isPending}
+                                      onClick={() => addCartItem.mutate({ tableId: detail.table.id, menuItemId: m.id })}
+                                    >
+                                      <Plus className="h-3 w-3" /> Add
+                                    </Button>
+                                  </div>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {!detail.shared_cart || detail.shared_cart.items.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-zinc-200 p-4 text-center text-xs text-zinc-500">
                           No pending items in cart
@@ -954,8 +1043,8 @@ export default function WaiterPage() {
                     <div className="flex justify-between text-zinc-500"><span>CGST + SGST (5%)</span><span>₹{(generatedBill.cgst_amount + generatedBill.sgst_amount).toFixed(2)}</span></div>
                     <div className="flex justify-between pt-1 text-base font-bold"><span>Total Paid</span><span>₹{generatedBill.total_amount.toFixed(2)}</span></div>
                   </div>
-                  <p className="mt-4 hidden text-center text-xs text-zinc-500 print:block">
-                    Thank you for dining with {generatedBill.restaurant_name || "us"}! • Powered by DineOS
+                  <p className="mt-4 text-center text-xs text-zinc-500">
+                    Thank you for dining with {generatedBill.restaurant_name || "us"}! • Powered by DineOS • Techmasters Innovations
                   </p>
                 </div>
 

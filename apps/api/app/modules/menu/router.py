@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 import uuid
 
@@ -166,6 +167,59 @@ async def create_item(
         )
     await db.commit()
     return {"id": item.id, "name": item.name, "base_price": float(item.base_price)}
+
+
+class MenuItemUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=140)
+    base_price: Decimal | None = Field(default=None, gt=0)
+
+
+@router.patch("/items/{item_id}")
+async def update_menu_item(
+    item_id: uuid.UUID,
+    payload: MenuItemUpdate,
+    ctx: TenantContext = Depends(require_permissions("menu:write")),
+    db: AsyncSession = Depends(get_db),
+):
+    item = (
+        await db.execute(
+            select(MenuItem).where(
+                MenuItem.id == item_id,
+                MenuItem.restaurant_id == ctx.restaurant_id,
+                MenuItem.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Menu item not found")
+    if payload.name is not None:
+        item.name = payload.name.strip()
+    if payload.base_price is not None:
+        item.base_price = payload.base_price
+    await db.commit()
+    return {"id": item.id, "name": item.name, "base_price": float(item.base_price)}
+
+
+@router.delete("/items/{item_id}")
+async def delete_menu_item(
+    item_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_permissions("menu:write")),
+    db: AsyncSession = Depends(get_db),
+):
+    item = (
+        await db.execute(
+            select(MenuItem).where(
+                MenuItem.id == item_id,
+                MenuItem.restaurant_id == ctx.restaurant_id,
+                MenuItem.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Menu item not found")
+    item.deleted_at = datetime.now(UTC)
+    await db.commit()
+    return {"status": "deleted", "id": item.id}
 
 
 @router.patch("/items/{item_id}/availability")

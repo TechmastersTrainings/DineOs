@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Check, Lock } from "lucide-react";
 import { BookFoldSection } from "@/components/book-fold";
@@ -87,10 +88,13 @@ export default function HomePage() {
       <main className="flex-1">
         {/* 1. Simple, Clear Hero */}
         <section className="relative overflow-hidden bg-[#11100E] text-white">
-          <img
+          <Image
             src="/images/hero-dining.jpg"
             alt="Restaurant dining table with freshly served food"
-            className="absolute inset-0 h-full w-full object-cover object-center opacity-50"
+            fill
+            priority
+            sizes="100vw"
+            className="object-cover object-center opacity-50"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#11100E] via-[#11100E]/80 to-[#11100E]/35" />
 
@@ -211,9 +215,12 @@ export default function HomePage() {
           <section className="bg-[#11100E] text-white">
             <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 lg:grid-cols-2">
               <div className="overflow-hidden rounded-xl border border-white/10">
-                <img
+                <Image
                   src="/images/kitchen-pass.jpg"
                   alt="Chef finishing a fresh dish at the kitchen counter"
+                  width={1200}
+                  height={800}
+                  sizes="(max-width: 1024px) 100vw, 50vw"
                   className="h-full w-full object-cover"
                 />
               </div>

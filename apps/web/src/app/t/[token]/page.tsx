@@ -130,6 +130,7 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
   const [dietaryFilter, setDietaryFilter] = useState<"ALL" | "VEG" | "NON_VEG">("ALL");
   const [search, setSearch] = useState("");
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [sessionClosed, setSessionClosed] = useState(false);
   const [rating, setRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
@@ -146,6 +147,34 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
   const qrQuery = useQuery({
     queryKey: ["qr-portal", token],
     queryFn: () => apiFetch<QRContext>(`/public/qr/${token}`),
+    enabled: !sessionClosed,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  useQuery({
+    queryKey: ["qr-portal-state", token],
+    queryFn: async () => {
+      const state = await apiFetch<QRContext>(`/public/qr/${token}?include_menu=false`);
+      queryClient.setQueryData<QRContext>(["qr-portal", token], (prev) =>
+        prev
+          ? {
+              ...prev,
+              waiter: state.waiter,
+              session: state.session,
+              guests: state.guests,
+              shared_cart: state.shared_cart,
+              service_requests: state.service_requests,
+              latest_invoice: state.latest_invoice,
+              orders: state.orders,
+            }
+          : state
+      );
+      return state;
+    },
+    enabled: Boolean(qrQuery.data) && !sessionClosed,
+    staleTime: 3_000,
+    refetchOnWindowFocus: false,
     refetchInterval: 25_000,
   });
 
@@ -172,35 +201,69 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
   }, [sessionId]);
 
   useEffect(() => {
-    if (!sessionId || !guestToken) return;
+    if (!sessionId || !guestToken || sessionClosed) return;
     const wsBase = getWsUrl();
-    const ws = new WebSocket(`${wsBase}/sessions/${sessionId}?guest_token=${encodeURIComponent(guestToken)}`);
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg?.event === "table.session.closed") {
-          localStorage.removeItem(`dineos_guest_${sessionId}`);
-          setGuestToken(null);
-          setGuestName("");
-          setJoinNameInput("");
-          setJoinWhatsappInput("");
-          setCartOpen(false);
-          setReviewOpen(true);
+    let ws: WebSocket | null = null;
+    let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryMs = 1000;
+    let closedByCleanup = false;
+
+    const connect = () => {
+      if (closedByCleanup) return;
+      ws = new WebSocket(`${wsBase}/sessions/${sessionId}?guest_token=${encodeURIComponent(guestToken)}`);
+      ws.onopen = () => {
+        retryMs = 1000;
+      };
+      ws.onmessage = (event) => {
+        let handledLocally = false;
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg?.event === "table.session.closed") {
+            handledLocally = true;
+            localStorage.removeItem(`dineos_guest_${sessionId}`);
+            setSessionClosed(true);
+            setGuestToken(null);
+            setGuestName("");
+            setJoinNameInput("");
+            setJoinWhatsappInput("");
+            setCartOpen(false);
+            setReviewOpen(true);
+          } else if (typeof msg?.event === "string" && msg.event.startsWith("cart.item.")) {
+            const nextCart = msg?.data?.cart ?? msg?.cart;
+            if (nextCart) {
+              handledLocally = true;
+              queryClient.setQueryData<QRContext>(["qr-portal", token], (prev) =>
+                prev ? { ...prev, shared_cart: nextCart } : prev
+              );
+            }
+          }
+        } catch {
+          // ignore non-JSON frames
         }
-      } catch {
-        // ignore non-JSON frames
-      }
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
-      }, 250);
+        if (handledLocally) return;
+        if (invalidateTimer) clearTimeout(invalidateTimer);
+        invalidateTimer = setTimeout(() => {
+          queryClient.invalidateQueries({ queryKey: ["qr-portal-state", token] });
+        }, 250);
+      };
+      ws.onclose = () => {
+        if (closedByCleanup) return;
+        reconnectTimer = setTimeout(() => {
+          retryMs = Math.min(retryMs * 2, 10_000);
+          connect();
+        }, retryMs);
+      };
     };
+
+    connect();
     return () => {
-      if (timer) clearTimeout(timer);
-      ws.close();
+      closedByCleanup = true;
+      if (invalidateTimer) clearTimeout(invalidateTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ws?.close();
     };
-  }, [sessionId, guestToken, token, queryClient]);
+  }, [sessionId, guestToken, sessionClosed, token, queryClient]);
 
   const joinSession = useMutation({
     mutationFn: ({ name, whatsapp }: { name?: string; whatsapp?: string }) =>
@@ -218,7 +281,7 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
       setGuestToken(res.guest_token);
       setGuestName(res.guest_name);
       if (res.visit_count && res.visit_count > 1) setVisitCount(res.visit_count);
-      queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
+      queryClient.invalidateQueries({ queryKey: ["qr-portal-state", token] });
     },
   });
 
@@ -471,6 +534,28 @@ export default function CustomerQRPage({ params }: { params: Promise<{ token: st
 
   const findCartMatch = (itemName: string) =>
     cart.items.find((ci) => ci.item_name === itemName && !ci.variant_name);
+
+  if (sessionClosed && !reviewOpen) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F4F5F7] p-6 text-zinc-900">
+        <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-lg">
+          <h1 className="text-lg font-bold">{data.restaurant.name}</h1>
+          <p className="mt-1 text-sm text-zinc-600">
+            Thank you for dining at Table {data.table.table_number}! Your session has been closed.
+          </p>
+          <Button
+            className="mt-5 w-full"
+            onClick={() => {
+              setSessionClosed(false);
+              queryClient.invalidateQueries({ queryKey: ["qr-portal", token] });
+            }}
+          >
+            Start New Visit
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F4F5F7] pb-36 text-zinc-900">

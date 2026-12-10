@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChefHat, Clock, LogOut, RefreshCw, Wifi } from "lucide-react";
+import { ChefHat, Clock, LogOut, RefreshCw, Volume2, VolumeX, Wifi } from "lucide-react";
 import { PortalGuard } from "@/components/portal-guard";
 import { Alert, Badge, Button, EmptyState } from "@/components/ui";
-import { apiFetch, getWsUrl } from "@/lib/api";
+import { apiFetch, ensureFreshAccessToken, getWsUrl } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth";
 
 interface KDSTicket {
@@ -25,6 +25,7 @@ interface KDSTicket {
     id: string;
     item_name: string;
     variant_name: string | null;
+    modifiers?: { name: string; price?: number }[] | null;
     quantity: number;
     special_instructions: string | null;
   }[];
@@ -41,43 +42,120 @@ function elapsedMinutes(iso: string): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export default function KDSPage() {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const { user, accessToken, clearSession } = useAuthStore();
-  const [wsConnected, setWsConnected] = useState(false);
+function TicketClock({ createdAt, status }: { createdAt: string; status: KDSTicket["status"] }) {
   const [, setTick] = useState(0);
-
-  const ticketsQuery = useQuery({
-    queryKey: ["kds-tickets"],
-    queryFn: () => apiFetch<KDSTicket[]>("/kds/tickets"),
-    enabled: Boolean(user),
-    refetchInterval: 20_000,
-  });
 
   useEffect(() => {
     const timer = setInterval(() => setTick((t) => t + 1), 1000);
     return () => clearInterval(timer);
   }, []);
 
+  const mins = elapsedMinutesCount(createdAt);
+  const tone =
+    status === "READY"
+      ? "success"
+      : mins >= 15
+        ? "error"
+        : mins >= 10 || status === "PREPARING"
+          ? "warning"
+          : "info";
+
+  return (
+    <Badge tone={tone}>
+      <Clock className="mr-1 h-3 w-3" /> {elapsedMinutes(createdAt)}
+    </Badge>
+  );
+}
+
+export default function KDSPage() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { user, accessToken, clearSession } = useAuthStore();
+  const [wsConnected, setWsConnected] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const prevCountRef = useRef<number | null>(null);
+  const primaryBranchId = user?.branch_ids?.[0] ?? null;
+
+  const ticketsQuery = useQuery({
+    queryKey: ["kds-tickets"],
+    queryFn: () => apiFetch<KDSTicket[]>("/kds/tickets"),
+    enabled: Boolean(user),
+    staleTime: 5_000,
+    refetchOnWindowFocus: false,
+    refetchInterval: 20_000,
+  });
+
   useEffect(() => {
-    if (!accessToken || !user?.branch_ids?.[0]) return;
+    const count = ticketsQuery.data?.length;
+    if (typeof count !== "number") return;
+    if (prevCountRef.current !== null && count > prevCountRef.current && soundEnabled) {
+      try {
+        const AudioCtx =
+          window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(784, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(1046.5, ctx.currentTime + 0.14);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.34);
+        }
+      } catch {
+        // ignore autoplay restrictions
+      }
+    }
+    prevCountRef.current = count;
+  }, [ticketsQuery.data?.length, soundEnabled]);
+
+  useEffect(() => {
+    if (!accessToken || !primaryBranchId) return;
     const wsBase = getWsUrl();
-    const ws = new WebSocket(`${wsBase}/branches/${user.branch_ids[0]}?token=${encodeURIComponent(accessToken)}`);
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    ws.onopen = () => setWsConnected(true);
-    ws.onclose = () => setWsConnected(false);
-    ws.onmessage = () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: ["kds-tickets"] });
-      }, 250);
+    let ws: WebSocket | null = null;
+    let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryMs = 1000;
+    let closedByCleanup = false;
+
+    const connect = async () => {
+      if (closedByCleanup) return;
+      const freshToken = (await ensureFreshAccessToken()) || accessToken;
+      if (closedByCleanup || !freshToken) return;
+      ws = new WebSocket(`${wsBase}/branches/${primaryBranchId}?token=${encodeURIComponent(freshToken)}`);
+      ws.onopen = () => {
+        retryMs = 1000;
+        setWsConnected(true);
+      };
+      ws.onmessage = () => {
+        if (invalidateTimer) clearTimeout(invalidateTimer);
+        invalidateTimer = setTimeout(() => {
+          queryClient.invalidateQueries({ queryKey: ["kds-tickets"] });
+        }, 250);
+      };
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (closedByCleanup) return;
+        reconnectTimer = setTimeout(() => {
+          retryMs = Math.min(retryMs * 2, 10_000);
+          connect();
+        }, retryMs);
+      };
     };
+
+    connect();
     return () => {
-      if (timer) clearTimeout(timer);
-      ws.close();
+      closedByCleanup = true;
+      if (invalidateTimer) clearTimeout(invalidateTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ws?.close();
     };
-  }, [accessToken, user?.branch_ids, queryClient]);
+  }, [accessToken, primaryBranchId, queryClient]);
 
   const transition = useMutation({
     mutationFn: ({ orderId, toStatus }: { orderId: string; toStatus: string }) =>
@@ -86,6 +164,7 @@ export default function KDSPage() {
         body: JSON.stringify({ to_status: toStatus }),
       }),
     onMutate: async ({ orderId, toStatus }) => {
+      setActionError(null);
       await queryClient.cancelQueries({ queryKey: ["kds-tickets"] });
       const prev = queryClient.getQueryData<KDSTicket[]>(["kds-tickets"]);
       if (prev) {
@@ -98,11 +177,23 @@ export default function KDSPage() {
       }
       return { prev };
     },
-    onError: (_err, _vars, ctx) => {
+    onError: (err, _vars, ctx) => {
       if (ctx?.prev) queryClient.setQueryData(["kds-tickets"], ctx.prev);
+      setActionError(err instanceof Error ? err.message : "Failed to update ticket status");
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["kds-tickets"] }),
   });
+
+  const allDayPrep = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const t of ticketsQuery.data ?? []) {
+      if (t.status !== "READY") {
+        for (const it of t.items) {
+          counts[it.item_name] = (counts[it.item_name] || 0) + it.quantity;
+        }
+      }
+    }
+    return Object.entries(counts);
+  }, [ticketsQuery.data]);
 
   const handleLogout = async () => {
     await apiFetch("/auth/logout", { method: "POST" }).catch(() => undefined);
@@ -132,6 +223,10 @@ export default function KDSPage() {
             <Badge tone={wsConnected ? "success" : "warning"}>
               <Wifi className="mr-1 h-3 w-3" /> {wsConnected ? "Live Sync" : "Polling Sync"}
             </Badge>
+            <Button variant="outline" size="sm" onClick={() => setSoundEnabled((v) => !v)}>
+              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              {soundEnabled ? "Sound On" : "Muted"}
+            </Button>
             <Button variant="outline" size="sm" onClick={() => ticketsQuery.refetch()}>
               <RefreshCw className="h-4 w-4" /> Sync
             </Button>
@@ -143,6 +238,11 @@ export default function KDSPage() {
       </header>
 
       <main className="mx-auto max-w-7xl p-6">
+        {actionError && (
+          <div className="mb-4">
+            <Alert type="error" message={actionError} />
+          </div>
+        )}
         {ticketsQuery.isError && (
           <Alert type="error" message="Failed to load kitchen tickets" onRetry={() => ticketsQuery.refetch()} />
         )}
@@ -155,16 +255,7 @@ export default function KDSPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#2E332F] bg-[#171614] px-4 py-3 text-xs">
               <span className="font-semibold uppercase tracking-wider text-[#94A3B8]">All-Day Prep Counter:</span>
-              {Object.entries(
-                ticketsQuery.data.reduce<Record<string, number>>((acc, t) => {
-                  if (t.status !== "READY") {
-                    for (const it of t.items) {
-                      acc[it.item_name] = (acc[it.item_name] || 0) + it.quantity;
-                    }
-                  }
-                  return acc;
-                }, {}),
-              ).map(([name, qty]) => (
+              {allDayPrep.map(([name, qty]) => (
                 <span key={name} className="rounded-full border border-[#1E293B] bg-[#2A2E2B] px-2.5 py-1 font-semibold text-[#F7F4EE]">
                   {name} × {qty}
                 </span>
@@ -186,19 +277,7 @@ export default function KDSPage() {
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <strong className="text-xl">Table {t.table_number}</strong>
-                    <Badge
-                      tone={
-                        t.status === "READY"
-                          ? "success"
-                          : elapsedMinutesCount(t.created_at) >= 15
-                            ? "error"
-                            : elapsedMinutesCount(t.created_at) >= 10 || t.status === "PREPARING"
-                              ? "warning"
-                              : "info"
-                      }
-                    >
-                      <Clock className="mr-1 h-3 w-3" /> {elapsedMinutes(t.created_at)}
-                    </Badge>
+                    <TicketClock createdAt={t.created_at} status={t.status} />
                   </div>
                   <div className="mb-1 flex items-center justify-between font-mono text-xs text-[#615D56]">
                     <span>Round {String(t.round_number || 1).padStart(2, "0")} • {t.order_number}</span>
@@ -216,6 +295,11 @@ export default function KDSPage() {
                       <li key={it.id}>
                         {it.quantity}x {it.item_name}
                         {it.variant_name ? ` (${it.variant_name})` : ""}
+                        {it.modifiers && it.modifiers.length > 0 && (
+                          <div className="mt-0.5 text-xs font-medium text-[#059669]">
+                            + {it.modifiers.map((m) => m.name).join(", ")}
+                          </div>
+                        )}
                         {it.special_instructions && (
                           <div className="mt-0.5 rounded bg-[#FFF5EF] px-2 py-1 text-xs font-normal text-[#C2410C]">
                             Note: {it.special_instructions}
@@ -234,7 +318,7 @@ export default function KDSPage() {
                       variant={action.variant}
                       size="lg"
                       className="w-full"
-                      loading={transition.isPending}
+                      loading={transition.isPending && transition.variables?.orderId === t.order_id}
                       onClick={() => transition.mutate({ orderId: t.order_id, toStatus: action.toStatus })}
                     >
                       {action.label}

@@ -108,15 +108,30 @@ async def get_platform_overview(
         stmt = stmt.where(Restaurant.status == status_filter)
 
     restaurants = (await db.execute(stmt)).scalars().all()
-    all_restaurants = (await db.execute(select(Restaurant))).scalars().all()
-    plans = (await db.execute(select(SubscriptionPlan).order_by(SubscriptionPlan.monthly_price.asc()))).scalars().all()
-    subs = (await db.execute(select(Subscription))).scalars().all()
-    plan_map = {p.id: p for p in plans}
+    rest_counts = (
+        await db.execute(
+            select(
+                func.count(Restaurant.id),
+                func.count(case((Restaurant.status == "ACTIVE", 1))),
+                func.count(case((Restaurant.status == "SUSPENDED", 1))),
+                func.count(case((Restaurant.status == "TRIAL", 1))),
+            )
+        )
+    ).one()
+    total_restaurants = int(rest_counts[0] or 0)
+    active_restaurants = int(rest_counts[1] or 0)
+    suspended_restaurants = int(rest_counts[2] or 0)
+    pending_restaurants = int(rest_counts[3] or 0)
 
-    mrr = sum(
-        (Decimal(plan_map[s.plan_id].monthly_price) for s in subs if s.status == "ACTIVE" and s.plan_id in plan_map),
-        Decimal("0.00"),
-    )
+    plans = (await db.execute(select(SubscriptionPlan).order_by(SubscriptionPlan.monthly_price.asc()))).scalars().all()
+    mrr_raw = (
+        await db.execute(
+            select(func.coalesce(func.sum(SubscriptionPlan.monthly_price), 0))
+            .join(Subscription, Subscription.plan_id == SubscriptionPlan.id)
+            .where(Subscription.status == "ACTIVE")
+        )
+    ).scalar_one()
+    mrr = Decimal(mrr_raw or 0).quantize(Decimal("0.01"))
 
     branch_counts = dict(
         (await db.execute(select(Branch.restaurant_id, func.count(Branch.id)).group_by(Branch.restaurant_id))).all()
@@ -157,10 +172,10 @@ async def get_platform_overview(
     ).scalars().all()
 
     return {
-        "total_restaurants": len(all_restaurants),
-        "active_restaurants": sum(1 for r in all_restaurants if r.status == "ACTIVE"),
-        "suspended_restaurants": sum(1 for r in all_restaurants if r.status == "SUSPENDED"),
-        "pending_restaurants": sum(1 for r in all_restaurants if r.status == "TRIAL"),
+        "total_restaurants": total_restaurants,
+        "active_restaurants": active_restaurants,
+        "suspended_restaurants": suspended_restaurants,
+        "pending_restaurants": pending_restaurants,
         "total_staff": sum(staff_by_role.values()),
         "staff_by_role": staff_by_role,
         "total_orders": total_orders,

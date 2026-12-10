@@ -17,7 +17,6 @@ const PORTAL_LINKS = [
   { href: "/login", title: "Owner & Manager", desc: "Analytics, menu, staff & live floor" },
   { href: "/waiter/login", title: "Waiter Command", desc: "Table locking, calls & UPI billing" },
   { href: "/kds/login", title: "Kitchen Display", desc: "Live KDS tickets & SLA timers" },
-  { href: "/pos/login", title: "Cashier & POS", desc: "Consolidated GST invoices & cash" },
 ];
 
 export function PublicHeader() {
@@ -232,7 +231,6 @@ export function PublicFooter() {
               <li><Link href="/login" className="transition-colors hover:text-white">Owner &amp; Manager Login</Link></li>
               <li><Link href="/waiter" className="transition-colors hover:text-white">Waiter Control Centre</Link></li>
               <li><Link href="/kds" className="transition-colors hover:text-white">Kitchen Display (KDS)</Link></li>
-              <li><Link href="/pos" className="transition-colors hover:text-white">Cashier &amp; POS</Link></li>
             </ul>
           </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -8,7 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Check, Utensils } from "lucide-react";
 import { Alert, Button, Card } from "@/components/ui";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, warmBackend } from "@/lib/api";
 import { AuthUser, useAuthStore } from "@/stores/auth";
 
 const onboardSchema = z.object({
@@ -27,6 +27,10 @@ export default function GetStartedPage() {
   const router = useRouter();
   const setSession = useAuthStore((s) => s.setSession);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    warmBackend();
+  }, []);
 
   const {
     register,
@@ -71,7 +75,7 @@ export default function GetStartedPage() {
           <ul className="space-y-2.5 text-sm text-[#E4DFD5]">
             <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#059669]" /> Instant isolated tenant workspace &amp; primary branch</li>
             <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#059669]" /> Downloadable live table QR codes &amp; shared carts</li>
-            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#059669]" /> Separate staff portals for Waiter, Kitchen &amp; Cashier</li>
+            <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#059669]" /> Separate staff portals for Waiter &amp; Kitchen</li>
           </ul>
           <div className="rounded-lg border border-white/15 bg-white/5 px-4 py-3 text-xs text-[#E4DFD5]">
             <strong className="text-white">DineOS All-Access:</strong> ₹1,499/- for first month &amp; onboarding, then ₹999/month.

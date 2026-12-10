@@ -49,60 +49,77 @@ class CustomerOrderCreate(BaseModel):
     items: list[CartItemInput] = Field(min_length=1)
 
 
-async def _resolve_qr(db: AsyncSession, token: str):
-    qr = (
+async def _resolve_qr(db: AsyncSession, token: str, mark_occupied: bool = True):
+    row = (
         await db.execute(
-            select(TableQRToken).where(
+            select(TableQRToken, DiningTable, Restaurant, Branch)
+            .join(DiningTable, DiningTable.id == TableQRToken.table_id)
+            .join(Restaurant, Restaurant.id == DiningTable.restaurant_id)
+            .join(Branch, Branch.id == DiningTable.branch_id)
+            .where(
                 TableQRToken.token == token,
                 TableQRToken.is_active.is_(True),
             )
         )
-    ).scalar_one_or_none()
-    if not qr:
+    ).first()
+    if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid or expired QR code")
 
-    table = (
-        await db.execute(
-            select(DiningTable).where(
-                DiningTable.id == qr.table_id,
-                DiningTable.is_active.is_(True),
-                DiningTable.deleted_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-    if not table:
+    _qr, table, restaurant, branch = row
+    if not table.is_active or table.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table is currently inactive")
 
     await set_tenant_rls_context(db, table.restaurant_id)
-    restaurant = (await db.execute(select(Restaurant).where(Restaurant.id == table.restaurant_id))).scalar_one()
-    branch = (await db.execute(select(Branch).where(Branch.id == table.branch_id))).scalar_one()
 
     session = (
         await db.execute(
-            select(TableSession).where(
+            select(TableSession)
+            .where(
                 TableSession.table_id == table.id,
                 TableSession.status.notin_(["CLOSED"]),
             )
+            .order_by(TableSession.opened_at.desc())
         )
-    ).scalar_one_or_none()
+    ).scalars().first()
     now = datetime.now(UTC)
+    dirty = False
     if session and session.expires_at:
         exp = session.expires_at if session.expires_at.tzinfo else session.expires_at.replace(tzinfo=UTC)
         if exp < now:
             session.status = "CLOSED"
             session.closed_at = now
             session = None
+            dirty = True
 
     if not session:
-        session = TableSession(
-            restaurant_id=table.restaurant_id,
-            branch_id=table.branch_id,
-            table_id=table.id,
-            status="ACTIVE",
-            expires_at=now + timedelta(hours=6),
-        )
+        # Lock table row to prevent concurrent first-time scans creating duplicate sessions
+        await db.execute(select(DiningTable.id).where(DiningTable.id == table.id).with_for_update())
+        session = (
+            await db.execute(
+                select(TableSession)
+                .where(
+                    TableSession.table_id == table.id,
+                    TableSession.status.notin_(["CLOSED"]),
+                )
+                .order_by(TableSession.opened_at.desc())
+            )
+        ).scalars().first()
+        if not session:
+            session = TableSession(
+                restaurant_id=table.restaurant_id,
+                branch_id=table.branch_id,
+                table_id=table.id,
+                status="ACTIVE",
+                expires_at=now + timedelta(hours=6),
+            )
+            db.add(session)
+            dirty = True
+
+    if mark_occupied and table.status == "AVAILABLE":
         table.status = "OCCUPIED"
-        db.add(session)
+        dirty = True
+
+    if dirty:
         await db.commit()
 
     return restaurant, branch, table, session
@@ -120,8 +137,9 @@ async def _get_or_create_active_cart(
                 SharedCart.status.in_(["ACTIVE", "UNDER_REVIEW", "CONFIRMED"]),
                 SharedCart.deleted_at.is_(None),
             )
+            .order_by(SharedCart.created_at.desc())
         )
-    ).scalar_one_or_none()
+    ).scalars().first()
     if cart:
         return cart
 
@@ -206,29 +224,36 @@ def _serialize_order(o: Order) -> dict:
 
 
 @router.get("/{token}")
-async def get_qr_portal_context(token: str, db: AsyncSession = Depends(get_db)):
-    restaurant, branch, table, session = await _resolve_qr(db, token)
+async def get_qr_portal_context(
+    token: str,
+    include_menu: bool = True,
+    db: AsyncSession = Depends(get_db),
+):
+    restaurant, branch, table, session = await _resolve_qr(db, token, mark_occupied=False)
 
-    categories = (
-        await db.execute(
-            select(MenuCategory)
-            .where(
-                MenuCategory.restaurant_id == restaurant.id,
-                MenuCategory.is_active.is_(True),
-                MenuCategory.deleted_at.is_(None),
+    categories = []
+    items = []
+    if include_menu:
+        categories = (
+            await db.execute(
+                select(MenuCategory)
+                .where(
+                    MenuCategory.restaurant_id == restaurant.id,
+                    MenuCategory.is_active.is_(True),
+                    MenuCategory.deleted_at.is_(None),
+                )
+                .order_by(MenuCategory.sort_order.asc(), MenuCategory.name.asc())
             )
-            .order_by(MenuCategory.sort_order.asc(), MenuCategory.name.asc())
-        )
-    ).scalars().all()
+        ).scalars().all()
 
-    items = (
-        await db.execute(
-            select(MenuItem)
-            .options(selectinload(MenuItem.variants), selectinload(MenuItem.modifiers))
-            .where(MenuItem.restaurant_id == restaurant.id, MenuItem.deleted_at.is_(None))
-            .order_by(MenuItem.name.asc())
-        )
-    ).scalars().all()
+        items = (
+            await db.execute(
+                select(MenuItem)
+                .options(selectinload(MenuItem.variants), selectinload(MenuItem.modifiers))
+                .where(MenuItem.restaurant_id == restaurant.id, MenuItem.deleted_at.is_(None))
+                .order_by(MenuItem.name.asc())
+            )
+        ).scalars().all()
 
     orders = (
         await db.execute(
@@ -591,16 +616,39 @@ async def place_customer_order(
     subtotal = Decimal("0.00")
     order_items: list[OrderItem] = []
 
-    for line in payload.items:
-        menu_item = (
+    item_ids = list({line.menu_item_id for line in payload.items})
+    variant_ids = list({line.variant_id for line in payload.items if line.variant_id})
+    modifier_ids = list({mid for line in payload.items for mid in line.modifier_ids})
+
+    menu_items_by_id: dict[uuid.UUID, MenuItem] = {}
+    if item_ids:
+        menu_rows = (
             await db.execute(
                 select(MenuItem).where(
-                    MenuItem.id == line.menu_item_id,
+                    MenuItem.id.in_(item_ids),
                     MenuItem.restaurant_id == restaurant.id,
                     MenuItem.deleted_at.is_(None),
                 )
             )
-        ).scalar_one_or_none()
+        ).scalars().all()
+        menu_items_by_id = {m.id: m for m in menu_rows}
+
+    variants_by_id: dict[uuid.UUID, ItemVariant] = {}
+    if variant_ids:
+        variant_rows = (
+            await db.execute(select(ItemVariant).where(ItemVariant.id.in_(variant_ids)))
+        ).scalars().all()
+        variants_by_id = {v.id: v for v in variant_rows}
+
+    mods_by_id: dict[uuid.UUID, Modifier] = {}
+    if modifier_ids:
+        mod_rows = (
+            await db.execute(select(Modifier).where(Modifier.id.in_(modifier_ids)))
+        ).scalars().all()
+        mods_by_id = {m.id: m for m in mod_rows}
+
+    for line in payload.items:
+        menu_item = menu_items_by_id.get(line.menu_item_id)
         if not menu_item or not menu_item.is_available:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -610,30 +658,16 @@ async def place_customer_order(
         unit_price = Decimal(menu_item.base_price)
         variant_name = None
         if line.variant_id:
-            variant = (
-                await db.execute(
-                    select(ItemVariant).where(
-                        ItemVariant.id == line.variant_id,
-                        ItemVariant.item_id == menu_item.id,
-                    )
-                )
-            ).scalar_one_or_none()
-            if not variant:
+            variant = variants_by_id.get(line.variant_id)
+            if not variant or variant.item_id != menu_item.id:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid item variant")
             unit_price += Decimal(variant.price_delta)
             variant_name = variant.name
 
         mods_data = []
-        if line.modifier_ids:
-            mods = (
-                await db.execute(
-                    select(Modifier).where(
-                        Modifier.id.in_(line.modifier_ids),
-                        Modifier.item_id == menu_item.id,
-                    )
-                )
-            ).scalars().all()
-            for mod in mods:
+        for mid in line.modifier_ids:
+            mod = mods_by_id.get(mid)
+            if mod and mod.item_id == menu_item.id:
                 unit_price += Decimal(mod.price)
                 mods_data.append({"name": mod.name, "price": float(mod.price)})
 
@@ -739,7 +773,13 @@ async def create_service_request(
             "request_type": req.request_type,
         },
     )
-    return {"id": req.id, "request_type": req.request_type, "status": req.status}
+    return {
+        "id": req.id,
+        "request_type": req.request_type,
+        "message": req.message,
+        "status": req.status,
+        "created_at": req.created_at,
+    }
 
 
 class ReviewCreate(BaseModel):
@@ -753,10 +793,32 @@ async def submit_customer_review(
     payload: ReviewCreate,
     db: AsyncSession = Depends(get_db),
 ):
-    restaurant, _branch, _table, session = await _resolve_qr(db, token)
+    row = (
+        await db.execute(
+            select(TableQRToken, DiningTable, Restaurant)
+            .join(DiningTable, DiningTable.id == TableQRToken.table_id)
+            .join(Restaurant, Restaurant.id == DiningTable.restaurant_id)
+            .where(TableQRToken.token == token, TableQRToken.is_active.is_(True))
+        )
+    ).first()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid or expired QR code")
+
+    _qr, table, restaurant = row
+    await set_tenant_rls_context(db, restaurant.id)
+    latest_session = (
+        await db.execute(
+            select(TableSession)
+            .where(TableSession.table_id == table.id)
+            .order_by(TableSession.opened_at.desc())
+        )
+    ).scalars().first()
+    if not latest_session:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No dining session found to review")
+
     rv = Review(
         restaurant_id=restaurant.id,
-        table_session_id=session.id,
+        table_session_id=latest_session.id,
         rating=payload.rating,
         comment=payload.comment,
     )

@@ -4,8 +4,6 @@ export function portalPathForRole(role: string): string {
       return "/waiter";
     case "KITCHEN":
       return "/kds";
-    case "CASHIER":
-      return "/pos";
     case "SUPER_ADMIN":
       return "/admin";
     case "OWNER":
@@ -21,8 +19,6 @@ export function portalLabelForRole(role: string): string {
       return "Waiter Portal";
     case "KITCHEN":
       return "Kitchen Display System";
-    case "CASHIER":
-      return "Cashier POS";
     case "SUPER_ADMIN":
       return "Platform Super Admin";
     case "MANAGER":
