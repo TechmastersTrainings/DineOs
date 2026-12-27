@@ -1,0 +1,24 @@
+{
+  "name": "dineos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DineOS — Multi-tenant Restaurant Management Operating System by Techmasters Innovations",
+  "workspaces": [
+    "apps/web",
+    "packages/shared",
+    "packages/config"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace @dineos/web run dev",
+    "build:web": "npm --workspace @dineos/web run build",
+    "lint:web": "npm --workspace @dineos/web run lint",
+    "typecheck:web": "npm --workspace @dineos/web run typecheck",
+    "dev:api": "cd apps/api && .venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8000",
+    "test:api": "cd apps/api && .venv/bin/pytest",
+    "lint:api": "cd apps/api && .venv/bin/ruff check .",
+    "format:api": "cd apps/api && .venv/bin/ruff format --check ."
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

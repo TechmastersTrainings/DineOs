@@ -1,0 +1,1 @@
+"""DineOS FastAPI application package."""

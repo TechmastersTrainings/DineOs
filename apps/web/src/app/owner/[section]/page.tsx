@@ -1,0 +1,35 @@
+"use client";
+
+import Link from "next/link";
+import { notFound, useParams } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { PortalGuard } from "@/components/auth/portal-guard";
+import { PortalShell } from "@/components/auth/portal-shell";
+import { OwnerRestaurantWorkspace } from "@/components/restaurant/owner-restaurant-workspace";
+import { getOwnerSection } from "@/components/restaurant/owner-sections";
+
+export default function OwnerSectionPage() {
+  const params = useParams<{ section: string }>();
+  const section = getOwnerSection(params?.section ?? "");
+
+  if (!section) {
+    notFound();
+  }
+
+  return (
+    <PortalGuard allowedRole="OWNER">
+      <PortalShell role="OWNER" title={section.label} subtitle={section.description}>
+        <div className="mb-5">
+          <Link
+            href="/owner"
+            className="inline-flex items-center gap-1.5 rounded-md border border-brand-border bg-white px-3 py-2 text-sm font-medium text-brand-navy transition-colors hover:bg-brand-surface"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            All Modules
+          </Link>
+        </div>
+        <OwnerRestaurantWorkspace activeTab={section.slug} />
+      </PortalShell>
+    </PortalGuard>
+  );
+}

@@ -1,0 +1,524 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams } from "next/navigation";
+import {
+  Bell,
+  CheckCircle2,
+  Droplets,
+  Minus,
+  Plus,
+  Receipt,
+  ShieldAlert,
+  ShoppingBag,
+} from "lucide-react";
+import { DINEOS_BRAND } from "@dineos/shared";
+import { BrandLogo } from "@/components/ui/brand-logo";
+import { Button } from "@/components/ui/button";
+import {
+  apiRequest,
+  type MenuItemRecord,
+  type PublicMenuRecord,
+  type QrOrderSummary,
+} from "@/lib/api-client";
+
+interface CartLine {
+  item: MenuItemRecord;
+  quantity: number;
+}
+
+export default function PublicQrOrderingPage() {
+  const params = useParams<{ token: string }>();
+  const token = params?.token ?? "";
+
+  const [menu, setMenu] = useState<PublicMenuRecord | null>(null);
+  const [orders, setOrders] = useState<QrOrderSummary[]>([]);
+  const [myOrderNumbers, setMyOrderNumbers] = useState<string[]>([]);
+  const [cart, setCart] = useState<Record<string, CartLine>>({});
+  const [specialNote, setSpecialNote] = useState("");
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [guestSaved, setGuestSaved] = useState(false);
+  const [savingGuest, setSavingGuest] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const loadData = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      const [menuData, orderRows] = await Promise.all([
+        apiRequest<PublicMenuRecord>(`/qr/${encodeURIComponent(token)}/menu`),
+        apiRequest<QrOrderSummary[]>(`/qr/${encodeURIComponent(token)}/orders`),
+      ]);
+      setMenu(menuData);
+      setOrders(orderRows);
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Invalid or inactive table QR code.",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Clear saved guest details whenever there is no active session on the table
+  useEffect(() => {
+    if (!loading && menu && orders.length === 0 && !guestSaved) {
+      try {
+        window.sessionStorage.removeItem(`dineos_guest_${token}`);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [loading, menu, orders.length, guestSaved, token]);
+
+  const handleSaveGuestInfo = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!token || !guestName.trim() || !guestPhone.trim()) return;
+    setSavingGuest(true);
+    setNotice(null);
+    try {
+      await apiRequest(`/qr/${encodeURIComponent(token)}/guest-info`, {
+        method: "POST",
+        body: JSON.stringify({
+          customer_name: guestName.trim(),
+          customer_phone: guestPhone.trim(),
+        }),
+      });
+      setGuestSaved(true);
+      try {
+        window.sessionStorage.setItem(
+          `dineos_guest_${token}`,
+          JSON.stringify({ name: guestName.trim(), phone: guestPhone.trim() }),
+        );
+      } catch {
+        // ignore storage errors
+      }
+      setNotice({
+        type: "success",
+        text: "Details saved. Your bill receipt will be shared on WhatsApp after payment.",
+      });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not save your details.",
+      });
+    } finally {
+      setSavingGuest(false);
+    }
+  };
+
+  // Poll order status so diners see live kitchen updates without manual refresh
+  useEffect(() => {
+    if (!token) return;
+    const timer = setInterval(() => {
+      apiRequest<QrOrderSummary[]>(`/qr/${encodeURIComponent(token)}/orders`)
+        .then((rows) => setOrders(rows))
+        .catch(() => {
+          // Ignore transient polling failures
+        });
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [token]);
+
+  const adjustQty = (item: MenuItemRecord, delta: number) => {
+    setCart((prev) => {
+      const current = prev[item.id]?.quantity ?? 0;
+      const next = current + delta;
+      const updated = { ...prev };
+      if (next <= 0) {
+        delete updated[item.id];
+      } else {
+        updated[item.id] = { item, quantity: next };
+      }
+      return updated;
+    });
+  };
+
+  const cartLines = useMemo(() => Object.values(cart), [cart]);
+  const subtotal = useMemo(
+    () =>
+      cartLines.reduce(
+        (sum, line) => sum + Number(line.item.base_price) * line.quantity,
+        0,
+      ),
+    [cartLines],
+  );
+
+  const handlePlaceOrder = async () => {
+    if (!token || cartLines.length === 0) return;
+    setPlacingOrder(true);
+    setNotice(null);
+    try {
+      const idemKey = `qr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const placed = await apiRequest<QrOrderSummary>(
+        `/qr/${encodeURIComponent(token)}/orders`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            items: cartLines.map((line) => ({
+              menu_item_id: line.item.id,
+              quantity: line.quantity,
+            })),
+            special_instructions: specialNote || null,
+            idempotency_key: idemKey,
+          }),
+        },
+      );
+      setCart({});
+      setSpecialNote("");
+      setMyOrderNumbers((prev) =>
+        prev.includes(placed.order_number) ? prev : [placed.order_number, ...prev],
+      );
+      setNotice({
+        type: "success",
+        text: `Order ${placed.order_number} sent to your waiter for review! Total: ${menu?.currency_code ?? "INR"} ${placed.total_amount}`,
+      });
+      await loadData();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Unable to place order.",
+      });
+    } finally {
+      setPlacingOrder(false);
+    }
+  };
+
+  const handleServiceRequest = async (type: "WAITER" | "WATER" | "BILL") => {
+    if (!token) return;
+    setNotice(null);
+    try {
+      await apiRequest(`/qr/${encodeURIComponent(token)}/service-requests`, {
+        method: "POST",
+        body: JSON.stringify({ request_type: type }),
+      });
+      setNotice({
+        type: "success",
+        text:
+          type === "BILL"
+            ? "Bill requested. Our staff will bring it shortly."
+            : type === "WATER"
+              ? "Water request sent to your waiter."
+              : "Waiter notified and on the way.",
+      });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Unable to send request.",
+      });
+    }
+  };
+
+  const handleSubmitFeedback = async () => {
+    if (!token) return;
+    setNotice(null);
+    try {
+      await apiRequest(`/qr/${encodeURIComponent(token)}/feedback`, {
+        method: "POST",
+        body: JSON.stringify({ rating, comment: comment || null }),
+      });
+      setComment("");
+      setNotice({ type: "success", text: "Thank you for your feedback!" });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Unable to submit feedback.",
+      });
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-brand-surface">
+      <header className="border-b border-brand-border bg-white">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <h1 className="text-lg font-semibold text-brand-navy">
+              {menu?.restaurant_name ?? DINEOS_BRAND.name}
+            </h1>
+            {menu ? (
+              <p className="text-xs text-brand-muted">
+                {menu.branch_name} | Table {menu.table_number}
+              </p>
+            ) : null}
+          </div>
+          <BrandLogo compact />
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+        {notice ? (
+          <div
+            role={notice.type === "error" ? "alert" : "status"}
+            className={`flex items-start gap-2.5 rounded-md border px-4 py-3 text-sm ${
+              notice.type === "error"
+                ? "border-red-200 bg-red-50 text-red-800"
+                : "border-green-200 bg-green-50 text-green-800"
+            }`}
+          >
+            {notice.type === "error" ? (
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-brand-error" />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-success" />
+            )}
+            <span>{notice.text}</span>
+          </div>
+        ) : null}
+
+        {loading ? (
+          <div className="rounded-lg border border-brand-border bg-white p-6 text-center text-sm text-brand-muted">
+            Loading digital menu...
+          </div>
+        ) : menu && !guestSaved ? (
+          <section className="rounded-lg border border-brand-border bg-white p-5 sm:p-6">
+            <form onSubmit={(e) => void handleSaveGuestInfo(e)} className="space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-brand-navy">
+                  Enter Your Details to View Menu &amp; Order
+                </h2>
+                <p className="mt-1 text-sm text-brand-muted">
+                  Required to send your bill receipt on WhatsApp after dining.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="qr-guest-name" className="block text-xs font-medium text-brand-navy">
+                    Your Name *
+                  </label>
+                  <input
+                    id="qr-guest-name"
+                    required
+                    minLength={2}
+                    placeholder="e.g. Shiva Bhalke"
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-md border border-brand-border bg-white px-3 text-sm text-brand-navy"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="qr-guest-phone" className="block text-xs font-medium text-brand-navy">
+                    WhatsApp Number *
+                  </label>
+                  <input
+                    id="qr-guest-phone"
+                    required
+                    type="tel"
+                    minLength={10}
+                    maxLength={15}
+                    placeholder="10-digit WhatsApp number"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-md border border-brand-border bg-white px-3 text-sm text-brand-navy"
+                  />
+                </div>
+              </div>
+              <Button type="submit" className="h-11 w-full sm:w-auto" disabled={savingGuest}>
+                {savingGuest ? "Saving..." : "Continue to Menu"}
+              </Button>
+            </form>
+          </section>
+        ) : menu ? (
+          <>
+            <section className="rounded-lg border border-brand-border bg-white p-4">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <div>
+                  <p className="font-semibold text-brand-navy">Welcome, {guestName}</p>
+                  <p className="text-xs text-brand-muted">
+                    WhatsApp receipt: {guestPhone}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGuestSaved(false)}
+                  className="text-xs font-medium text-brand-blue hover:underline"
+                >
+                  Edit
+                </button>
+              </div>
+            </section>
+
+            <div className="grid grid-cols-3 gap-2">
+              <Button variant="outline" size="sm" onClick={() => void handleServiceRequest("WAITER")}>
+                <Bell className="h-3.5 w-3.5" />
+                Waiter
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void handleServiceRequest("WATER")}>
+                <Droplets className="h-3.5 w-3.5" />
+                Water
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void handleServiceRequest("BILL")}>
+                <Receipt className="h-3.5 w-3.5" />
+                Bill
+              </Button>
+            </div>
+
+            {menu.categories.map((cat) => {
+              const catItems = menu.items.filter((i) => i.category_id === cat.id);
+              if (catItems.length === 0) return null;
+              return (
+                <section key={cat.id} className="rounded-lg border border-brand-border bg-white p-4 sm:p-5">
+                  <h2 className="border-b border-brand-border pb-2.5 text-base font-semibold text-brand-navy">
+                    {cat.name}
+                  </h2>
+                  <div className="divide-y divide-brand-border">
+                    {catItems.map((item) => {
+                      const qty = cart[item.id]?.quantity ?? 0;
+                      return (
+                        <div key={item.id} className="flex items-start justify-between gap-4 py-3.5">
+                          <div>
+                            <p className="text-sm font-semibold text-brand-navy">
+                              {item.name}
+                              <span className="ml-2 text-[11px] font-medium text-brand-teal">
+                                {item.dietary_type.replace("_", " ")}
+                              </span>
+                            </p>
+                            {item.description ? (
+                              <p className="mt-0.5 text-xs text-brand-muted">{item.description}</p>
+                            ) : null}
+                            <p className="mt-1 text-sm font-medium text-brand-navy">
+                              {menu.currency_code} {item.base_price}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {qty === 0 ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => adjustQty(item, 1)}
+                                disabled={!menu.accepts_qr_ordering}
+                              >
+                                Add
+                              </Button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => adjustQty(item, -1)}
+                                  className="flex h-9 w-9 items-center justify-center rounded-md border border-brand-border bg-white text-brand-navy"
+                                  aria-label={`Remove one ${item.name}`}
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="w-6 text-center text-sm font-semibold">{qty}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => adjustQty(item, 1)}
+                                  className="flex h-9 w-9 items-center justify-center rounded-md border border-brand-blue bg-brand-blue text-white"
+                                  aria-label={`Add one ${item.name}`}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+
+            {cartLines.length > 0 ? (
+              <section className="rounded-lg border border-brand-blue bg-white p-5">
+                <div className="flex items-center gap-2 text-brand-navy">
+                  <ShoppingBag className="h-4 w-4 text-brand-blue" />
+                  <h2 className="text-base font-semibold">Your Order Cart</h2>
+                </div>
+                <div className="mt-3 space-y-1.5 text-sm">
+                  {cartLines.map((line) => (
+                    <div key={line.item.id} className="flex justify-between">
+                      <span>
+                        {line.quantity} × {line.item.name}
+                      </span>
+                      <span className="font-medium">
+                        {menu.currency_code} {(Number(line.item.base_price) * line.quantity).toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <input
+                  placeholder="Special instructions (e.g. less spicy, no onion)"
+                  value={specialNote}
+                  onChange={(e) => setSpecialNote(e.target.value)}
+                  className="mt-3 h-10 w-full rounded-md border border-brand-border px-3 text-sm"
+                />
+                <div className="mt-4 flex items-center justify-between border-t border-brand-border pt-3">
+                  <span className="text-sm font-semibold text-brand-navy">
+                    Estimated Subtotal: {menu.currency_code} {subtotal.toFixed(2)}
+                  </span>
+                  <Button onClick={() => void handlePlaceOrder()} disabled={placingOrder}>
+                    {placingOrder ? "Placing Order..." : "Place Order"}
+                  </Button>
+                </div>
+              </section>
+            ) : null}
+
+            {orders.filter((o) => myOrderNumbers.includes(o.order_number)).length > 0 ? (
+              <section className="rounded-lg border border-brand-border bg-white p-5">
+                <h2 className="text-base font-semibold text-brand-navy">Your Table Orders</h2>
+                <div className="mt-3 space-y-3">
+                  {orders
+                    .filter((o) => myOrderNumbers.includes(o.order_number))
+                    .map((ord) => (
+                    <div
+                      key={ord.order_number}
+                      className="rounded-md border border-brand-border bg-brand-surface p-3 text-sm"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-brand-navy">{ord.order_number}</span>
+                        <span className="text-xs font-semibold text-brand-teal">{ord.status}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-brand-muted">
+                        {ord.items.map((i) => `${i.quantity}× ${i.item_name}`).join(", ")}
+                      </p>
+                      <p className="mt-1 text-xs font-medium text-brand-navy">
+                        Total: {menu.currency_code} {ord.total_amount} (incl. tax {ord.tax_amount})
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            <section className="rounded-lg border border-brand-border bg-white p-5">
+              <h2 className="text-base font-semibold text-brand-navy">Share Feedback</h2>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <select
+                  value={rating}
+                  onChange={(e) => setRating(Number(e.target.value))}
+                  className="h-10 rounded-md border border-brand-border bg-white px-3 text-sm"
+                >
+                  {[5, 4, 3, 2, 1].map((n) => (
+                    <option key={n} value={n}>
+                      {n} / 5
+                    </option>
+                  ))}
+                </select>
+                <input
+                  placeholder="Optional comment"
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  className="h-10 flex-1 rounded-md border border-brand-border px-3 text-sm"
+                />
+                <Button variant="outline" size="sm" onClick={() => void handleSubmitFeedback()}>
+                  Send Feedback
+                </Button>
+              </div>
+            </section>
+          </>
+        ) : null}
+      </main>
+    </div>
+  );
+}
