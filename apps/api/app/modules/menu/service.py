@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.audit import record_audit_log
 from app.core.exceptions import AppError
 from app.core.permissions import AuthenticatedUser, assert_restaurant_access
+from app.models.auth import User
 from app.models.enums import OrderStatus, ServiceRequestType, TableStatus, UserRole
 from app.models.menu import (
     CustomerFeedback,
@@ -323,10 +324,17 @@ def get_public_menu(db: Session, *, qr_token: str) -> PublicMenuResponse:
             .order_by(MenuItem.sort_order.asc(), MenuItem.name.asc())
         ).all()
     )
+    waiter_name: str | None = None
+    if table.assigned_waiter_id is not None:
+        waiter = db.get(User, table.assigned_waiter_id)
+        if waiter is not None:
+            waiter_name = waiter.full_name
+
     return PublicMenuResponse(
         restaurant_name=restaurant.name,
         branch_name=branch.name,
         table_number=table.table_number,
+        assigned_waiter_name=waiter_name,
         currency_code=branch.currency_override or restaurant.currency_code,
         accepts_qr_ordering=restaurant.accepts_qr_ordering,
         categories=categories,

@@ -254,6 +254,34 @@ export function TablesAndQrPanel({ allowManage }: { allowManage: boolean }) {
     }
   };
 
+  const handleDownloadBulkQrPdf = async () => {
+    if (!accessToken || !restaurantId || !branchId) return;
+    setNotice(null);
+    try {
+      const url = `${publicEnv.NEXT_PUBLIC_API_URL}/restaurants/${restaurantId}/branches/${branchId}/tables/qr-sheet.pdf`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to generate bulk QR PDF sheet.");
+      const blob = await res.blob();
+      const obj = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = obj;
+      a.download = "dineos-all-tables-qr.pdf";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(obj);
+      setNotice({ type: "success", text: "Downloaded printable PDF sheet for all tables." });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not download bulk QR PDF.",
+      });
+    }
+  };
+
   const handleCopyQrLink = async (qrToken: string) => {
     const url = `${window.location.origin}/qr/${qrToken}`;
     try {
@@ -318,17 +346,34 @@ export function TablesAndQrPanel({ allowManage }: { allowManage: boolean }) {
         ) : (
           <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {allowManage && branchId ? (
-              <button
-                type="button"
-                onClick={() => setShowAddModal(true)}
-                className="group flex aspect-square flex-col items-center justify-center rounded-md border border-dashed border-brand-blue/50 bg-brand-surface p-4 text-center transition-colors hover:border-brand-blue hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
-              >
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-brand-border bg-white text-brand-blue transition-colors group-hover:bg-brand-blue group-hover:text-white">
-                  <Plus className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <span className="mt-2.5 text-sm font-semibold text-brand-navy">Add Table</span>
-                <span className="mt-0.5 text-[11px] text-brand-muted">&amp; Generate QR</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(true)}
+                  className="group flex aspect-square flex-col items-center justify-center border border-dashed border-brand-blue/50 bg-brand-surface p-4 text-center transition-colors hover:border-brand-blue hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+                >
+                  <span className="inline-flex h-10 w-10 items-center justify-center border border-brand-border bg-white text-brand-blue transition-colors group-hover:bg-brand-blue group-hover:text-white">
+                    <Plus className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="mt-2.5 text-sm font-semibold text-brand-navy">Add Table</span>
+                  <span className="mt-0.5 text-[11px] text-brand-muted">&amp; Generate QR</span>
+                </button>
+                {tables.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadBulkQrPdf()}
+                    className="group flex aspect-square flex-col items-center justify-center border border-brand-border bg-white p-4 text-center transition-colors hover:border-brand-blue hover:bg-brand-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+                  >
+                    <span className="inline-flex h-10 w-10 items-center justify-center border border-brand-border bg-brand-surface text-brand-blue group-hover:bg-white">
+                      <Download className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span className="mt-2.5 text-sm font-semibold text-brand-navy">
+                      All QR Sheet
+                    </span>
+                    <span className="mt-0.5 text-[11px] text-brand-muted">Download A4 PDF</span>
+                  </button>
+                ) : null}
+              </>
             ) : null}
 
             {tables.map((table) => (

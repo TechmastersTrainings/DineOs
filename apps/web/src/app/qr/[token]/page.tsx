@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import {
+  ArrowLeft,
   Bell,
   CheckCircle2,
   Droplets,
@@ -11,6 +12,9 @@ import {
   Receipt,
   ShieldAlert,
   ShoppingBag,
+  Sparkles,
+  UserCheck,
+  UtensilsCrossed,
 } from "lucide-react";
 import { DINEOS_BRAND } from "@dineos/shared";
 import { BrandLogo } from "@/components/ui/brand-logo";
@@ -42,6 +46,20 @@ export default function PublicQrOrderingPage() {
   const [guestPhone, setGuestPhone] = useState("");
   const [guestSaved, setGuestSaved] = useState(false);
   const [savingGuest, setSavingGuest] = useState(false);
+  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
+  const [dietFilter, setDietFilter] = useState<"ALL" | "VEG" | "NON_VEG" | "JAIN">("ALL");
+  const [aiQuery, setAiQuery] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<{
+    summary: string;
+    recommendations: Array<{
+      item_id: string;
+      name: string;
+      price: string;
+      dietary_type: string;
+      reason: string;
+    }>;
+  } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [placingOrder, setPlacingOrder] = useState(false);
@@ -81,6 +99,32 @@ export default function PublicQrOrderingPage() {
       }
     }
   }, [loading, menu, orders.length, guestSaved, token]);
+
+  const handleAskAi = async (customQuery?: string) => {
+    const text = (customQuery ?? aiQuery).trim();
+    if (!token || text.length < 2) return;
+    setAiLoading(true);
+    try {
+      const res = await apiRequest<{
+        summary: string;
+        recommendations: Array<{
+          item_id: string;
+          name: string;
+          price: string;
+          dietary_type: string;
+          reason: string;
+        }>;
+      }>(`/qr/${encodeURIComponent(token)}/recommend`, {
+        method: "POST",
+        body: JSON.stringify({ preference: text }),
+      });
+      setAiResult(res);
+    } catch {
+      setNotice({ type: "error", text: "Unable to get suggestions right now." });
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const handleSaveGuestInfo = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -329,22 +373,100 @@ export default function PublicQrOrderingPage() {
           </section>
         ) : menu ? (
           <>
-            <section className="rounded-lg border border-brand-border bg-white p-4">
-              <div className="flex items-center justify-between gap-2 text-sm">
+            <section className="border border-brand-border bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <div>
                   <p className="font-semibold text-brand-navy">Welcome, {guestName}</p>
                   <p className="text-xs text-brand-muted">
                     WhatsApp receipt: {guestPhone}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setGuestSaved(false)}
-                  className="text-xs font-medium text-brand-blue hover:underline"
-                >
-                  Edit
-                </button>
+                <div className="flex items-center gap-3">
+                  {menu.assigned_waiter_name ? (
+                    <span className="inline-flex items-center gap-1.5 border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-brand-blue">
+                      <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      Server: {menu.assigned_waiter_name}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setGuestSaved(false)}
+                    className="text-xs font-medium text-brand-blue hover:underline"
+                  >
+                    Edit
+                  </button>
+                </div>
               </div>
+            </section>
+
+            {/* AI Menu Helper */}
+            <section className="border border-brand-border bg-white p-4">
+              <div className="flex items-center gap-2 text-sm font-semibold text-brand-navy">
+                <Sparkles className="h-4 w-4 text-brand-blue" aria-hidden="true" />
+                AI Menu Helper
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {["Veg under ₹300", "Popular main course", "Jain option"].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => {
+                      setAiQuery(chip);
+                      void handleAskAi(chip);
+                    }}
+                    className="border border-brand-border bg-brand-surface px-2.5 py-1 text-[11px] font-medium text-brand-navy hover:border-brand-blue"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input
+                  value={aiQuery}
+                  onChange={(e) => setAiQuery(e.target.value)}
+                  placeholder="Ask e.g. spicy veg under ₹250..."
+                  className="h-10 flex-1 border border-brand-border bg-white px-3 text-xs text-brand-navy"
+                />
+                <Button
+                  size="sm"
+                  disabled={aiLoading || aiQuery.trim().length < 2}
+                  onClick={() => void handleAskAi()}
+                >
+                  {aiLoading ? "..." : "Suggest"}
+                </Button>
+              </div>
+              {aiResult ? (
+                <div className="mt-3 space-y-2 border-t border-brand-border pt-3">
+                  <p className="text-xs text-brand-muted">{aiResult.summary}</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {aiResult.recommendations.map((rec) => {
+                      const menuObj = menu.items.find((m) => m.id === rec.item_id);
+                      return (
+                        <div
+                          key={rec.item_id}
+                          className="flex items-center justify-between gap-2 border border-brand-border bg-brand-surface p-2.5 text-xs"
+                        >
+                          <div>
+                            <p className="font-semibold text-brand-navy">{rec.name}</p>
+                            <p className="text-brand-muted">
+                              {menu.currency_code} {rec.price} • {rec.dietary_type.replace("_", " ")}
+                            </p>
+                          </div>
+                          {menuObj ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => adjustQty(menuObj, 1)}
+                            >
+                              + Add
+                            </Button>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
             </section>
 
             <div className="grid grid-cols-3 gap-2">
@@ -362,72 +484,153 @@ export default function PublicQrOrderingPage() {
               </Button>
             </div>
 
-            {menu.categories.map((cat) => {
-              const catItems = menu.items.filter((i) => i.category_id === cat.id);
-              if (catItems.length === 0) return null;
-              return (
-                <section key={cat.id} className="rounded-lg border border-brand-border bg-white p-4 sm:p-5">
-                  <h2 className="border-b border-brand-border pb-2.5 text-base font-semibold text-brand-navy">
-                    {cat.name}
-                  </h2>
-                  <div className="divide-y divide-brand-border">
-                    {catItems.map((item) => {
-                      const qty = cart[item.id]?.quantity ?? 0;
-                      return (
-                        <div key={item.id} className="flex items-start justify-between gap-4 py-3.5">
-                          <div>
-                            <p className="text-sm font-semibold text-brand-navy">
-                              {item.name}
-                              <span className="ml-2 text-[11px] font-medium text-brand-teal">
-                                {item.dietary_type.replace("_", " ")}
-                              </span>
-                            </p>
-                            {item.description ? (
-                              <p className="mt-0.5 text-xs text-brand-muted">{item.description}</p>
-                            ) : null}
-                            <p className="mt-1 text-sm font-medium text-brand-navy">
-                              {menu.currency_code} {item.base_price}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {qty === 0 ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => adjustQty(item, 1)}
-                                disabled={!menu.accepts_qr_ordering}
+            {/* Dietary Filter Chips */}
+            <div className="flex flex-wrap gap-2">
+              {(["ALL", "VEG", "NON_VEG", "JAIN"] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDietFilter(d)}
+                  className={`border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    dietFilter === d
+                      ? "border-brand-blue bg-brand-blue text-white"
+                      : "border-brand-border bg-white text-brand-navy hover:bg-brand-surface"
+                  }`}
+                >
+                  {d === "ALL" ? "All Dishes" : d.replace("_", " ")}
+                </button>
+              ))}
+            </div>
+
+            {/* Colorful Sharp Square Category Cards OR Selected Category Items */}
+            {activeCategoryId === null ? (
+              <section>
+                <h2 className="mb-3 text-base font-semibold text-brand-navy">Browse by Category</h2>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                  {menu.categories.map((cat, idx) => {
+                    const palette = [
+                      "bg-orange-50 border-orange-200 text-orange-900",
+                      "bg-amber-50 border-amber-200 text-amber-900",
+                      "bg-emerald-50 border-emerald-200 text-emerald-900",
+                      "bg-sky-50 border-sky-200 text-sky-900",
+                      "bg-rose-50 border-rose-200 text-rose-900",
+                      "bg-stone-100 border-stone-300 text-stone-900",
+                    ][idx % 6];
+                    const count = menu.items.filter(
+                      (i) =>
+                        i.category_id === cat.id &&
+                        (dietFilter === "ALL" || i.dietary_type === dietFilter),
+                    ).length;
+                    if (count === 0 && dietFilter !== "ALL") return null;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setActiveCategoryId(cat.id)}
+                        className={`flex aspect-square flex-col items-center justify-center border p-4 text-center transition-opacity hover:opacity-90 ${palette}`}
+                      >
+                        <UtensilsCrossed className="h-6 w-6 opacity-80" aria-hidden="true" />
+                        <span className="mt-2.5 text-sm font-semibold">{cat.name}</span>
+                        <span className="mt-1 text-[11px] opacity-75">{count} dish(es)</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : (
+              menu.categories
+                .filter((cat) => cat.id === activeCategoryId)
+                .map((cat) => {
+                  const catItems = menu.items.filter(
+                    (i) =>
+                      i.category_id === cat.id &&
+                      (dietFilter === "ALL" || i.dietary_type === dietFilter),
+                  );
+                  return (
+                    <section key={cat.id} className="border border-brand-border bg-white p-4 sm:p-5">
+                      <div className="flex items-center justify-between gap-2 border-b border-brand-border pb-3">
+                        <h2 className="text-base font-semibold text-brand-navy">{cat.name}</h2>
+                        <button
+                          type="button"
+                          onClick={() => setActiveCategoryId(null)}
+                          className="inline-flex items-center gap-1 border border-brand-border bg-brand-surface px-2.5 py-1 text-xs font-semibold text-brand-navy"
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                          All Categories
+                        </button>
+                      </div>
+                      {catItems.length === 0 ? (
+                        <p className="py-6 text-center text-xs text-brand-muted">
+                          No dishes match this filter.
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-brand-border">
+                          {catItems.map((item) => {
+                            const qty = cart[item.id]?.quantity ?? 0;
+                            return (
+                              <div
+                                key={item.id}
+                                className="flex items-start justify-between gap-4 py-3.5"
                               >
-                                Add
-                              </Button>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => adjustQty(item, -1)}
-                                  className="flex h-9 w-9 items-center justify-center rounded-md border border-brand-border bg-white text-brand-navy"
-                                  aria-label={`Remove one ${item.name}`}
-                                >
-                                  <Minus className="h-3.5 w-3.5" />
-                                </button>
-                                <span className="w-6 text-center text-sm font-semibold">{qty}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => adjustQty(item, 1)}
-                                  className="flex h-9 w-9 items-center justify-center rounded-md border border-brand-blue bg-brand-blue text-white"
-                                  aria-label={`Add one ${item.name}`}
-                                >
-                                  <Plus className="h-3.5 w-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
+                                <div>
+                                  <p className="text-sm font-semibold text-brand-navy">
+                                    {item.name}
+                                    <span className="ml-2 text-[11px] font-medium text-brand-teal">
+                                      {item.dietary_type.replace("_", " ")}
+                                    </span>
+                                  </p>
+                                  {item.description ? (
+                                    <p className="mt-0.5 text-xs text-brand-muted">
+                                      {item.description}
+                                    </p>
+                                  ) : null}
+                                  <p className="mt-1 text-sm font-medium text-brand-navy">
+                                    {menu.currency_code} {item.base_price}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  {qty === 0 ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => adjustQty(item, 1)}
+                                      disabled={!menu.accepts_qr_ordering}
+                                    >
+                                      Add
+                                    </Button>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => adjustQty(item, -1)}
+                                        className="flex h-9 w-9 items-center justify-center border border-brand-border bg-white text-brand-navy"
+                                        aria-label={`Remove one ${item.name}`}
+                                      >
+                                        <Minus className="h-3.5 w-3.5" />
+                                      </button>
+                                      <span className="w-6 text-center text-sm font-semibold">
+                                        {qty}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => adjustQty(item, 1)}
+                                        className="flex h-9 w-9 items-center justify-center border border-brand-blue bg-brand-blue text-white"
+                                        aria-label={`Add one ${item.name}`}
+                                      >
+                                        <Plus className="h-3.5 w-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
+                      )}
+                    </section>
+                  );
+                })
+            )}
 
             {cartLines.length > 0 ? (
               <section className="rounded-lg border border-brand-blue bg-white p-5">

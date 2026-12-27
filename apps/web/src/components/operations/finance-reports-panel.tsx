@@ -7,9 +7,11 @@ import {
   Download,
   IndianRupee,
   Plus,
+  Printer,
   Receipt,
   RefreshCw,
   TrendingUp,
+  Users,
   UtensilsCrossed,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -64,9 +66,7 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
   const [report, setReport] = useState<SalesReport | null>(null);
   const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [modal, setModal] = useState<
-    null | "add_expense" | "expenses" | "best_sellers" | "branches"
-  >(null);
+  const [modal, setModal] = useState<null | "add_expense" | "expenses">(null);
 
   const [category, setCategory] = useState("RENT");
   const [title, setTitle] = useState("");
@@ -159,18 +159,34 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
 
   if (!branchId) {
     return (
-      <div className="rounded-md border border-brand-border bg-brand-surface p-5 text-sm text-brand-muted">
-        Select a branch first to view finance and sales reports.
+      <div className="border border-brand-border bg-brand-surface p-5 text-sm text-brand-muted">
+        Select a branch first to view finance and sales analytics.
       </div>
     );
   }
 
+  const finBars = summary
+    ? [
+        { label: "Gross Revenue", value: Math.max(0, Number(summary.gross_revenue)), color: "bg-brand-blue" },
+        { label: "Net Revenue", value: Math.max(0, Number(summary.net_revenue)), color: "bg-green-600" },
+        { label: "Taxes (GST)", value: Math.max(0, Number(summary.tax_total)), color: "bg-amber-500" },
+        { label: "Expenses", value: Math.max(0, Number(summary.operating_expenses)), color: "bg-red-500" },
+        { label: "Est. Profit", value: Math.max(0, Number(summary.estimated_net_profit)), color: "bg-brand-navy" },
+      ]
+    : [];
+  const maxFin = Math.max(1, ...finBars.map((b) => b.value));
+  const maxDishQty = Math.max(1, ...(report?.best_selling_items.map((i) => i.quantity_sold) ?? [1]));
+  const maxBranchRev = Math.max(
+    1,
+    ...(report?.branch_comparison.map((b) => Number(b.revenue)) ?? [1]),
+  );
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {notice ? (
         <div
           role={notice.type === "error" ? "alert" : "status"}
-          className={`rounded-md border px-4 py-3 text-sm ${
+          className={`border px-4 py-3 text-sm ${
             notice.type === "error"
               ? "border-red-200 bg-red-50 text-red-700"
               : "border-green-200 bg-green-50 text-green-800"
@@ -180,11 +196,12 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+      {/* Top Square Action & KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
         <SquareActionCard
           icon={Plus}
           title="Add Expense"
-          subtitle="Record operating cost"
+          subtitle="Record cost"
           dashed
           onClick={() => setModal("add_expense")}
         />
@@ -196,8 +213,22 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
         />
         <SquareActionCard
           icon={TrendingUp}
-          title="Est. Net Profit"
+          title="Est. Profit"
           subtitle={summary ? `₹${summary.estimated_net_profit}` : "Loading..."}
+          onClick={() => void loadData()}
+        />
+        <SquareActionCard
+          icon={BarChart3}
+          title="Avg Order"
+          subtitle={report ? `₹${report.average_order_value}` : "Loading..."}
+          badge={report ? `${report.table_occupancy_percent}% full` : undefined}
+          onClick={() => void loadData()}
+        />
+        <SquareActionCard
+          icon={Users}
+          title="Customers"
+          subtitle={report ? `${report.total_customers} total` : "Loading..."}
+          badge={report ? `${report.repeat_customers} repeat` : undefined}
           onClick={() => void loadData()}
         />
         <SquareActionCard
@@ -207,35 +238,114 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
           onClick={() => setModal("expenses")}
         />
         <SquareActionCard
-          icon={UtensilsCrossed}
-          title="Best Sellers"
-          subtitle={`${report?.best_selling_items.length ?? 0} dishes`}
-          onClick={() => setModal("best_sellers")}
-        />
-        <SquareActionCard
-          icon={Building2}
-          title="Branches"
-          subtitle={`${report?.branch_comparison.length ?? 0} locations`}
-          onClick={() => setModal("branches")}
-        />
-        <SquareActionCard
-          icon={BarChart3}
-          title="Taxes"
-          subtitle={summary ? `₹${summary.tax_total}` : "Loading..."}
-          onClick={() => void loadData()}
-        />
-        <SquareActionCard
           icon={Download}
           title="Export CSV"
-          subtitle="Download sales report"
+          subtitle="Download report"
           onClick={() => void handleDownloadCsv()}
+        />
+        <SquareActionCard
+          icon={Printer}
+          title="Print Report"
+          subtitle="Save PDF / print"
+          onClick={() => window.print()}
         />
         <SquareActionCard
           icon={RefreshCw}
           title="Refresh"
-          subtitle="Reload live figures"
+          subtitle="Sync analytics"
           onClick={() => void loadData()}
         />
+      </div>
+
+      {/* Live Visual Analytics Charts */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        {/* Financial Breakdown Bar Chart */}
+        <section className="border border-brand-border bg-white p-5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-brand-navy">
+            <BarChart3 className="h-4 w-4 text-brand-blue" aria-hidden="true" />
+            Financial Breakdown
+          </h3>
+          <div className="mt-4 space-y-3">
+            {finBars.map((bar) => (
+              <div key={bar.label}>
+                <div className="flex justify-between text-xs">
+                  <span className="text-brand-muted">{bar.label}</span>
+                  <span className="font-semibold text-brand-navy">₹{bar.value.toFixed(2)}</span>
+                </div>
+                <div className="mt-1 h-2.5 w-full bg-brand-surface">
+                  <div
+                    className={`h-full ${bar.color}`}
+                    style={{ width: `${Math.max(2, Math.round((bar.value / maxFin) * 100))}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Best-Selling Dishes Chart */}
+        <section className="border border-brand-border bg-white p-5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-brand-navy">
+            <UtensilsCrossed className="h-4 w-4 text-brand-blue" aria-hidden="true" />
+            Top Selling Dishes
+          </h3>
+          {!report || report.best_selling_items.length === 0 ? (
+            <p className="mt-4 text-xs text-brand-muted">No completed sales yet.</p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {report.best_selling_items.slice(0, 5).map((item) => (
+                <div key={item.item_name}>
+                  <div className="flex justify-between text-xs">
+                    <span className="truncate pr-2 text-brand-navy">{item.item_name}</span>
+                    <span className="shrink-0 text-brand-muted">
+                      {item.quantity_sold} • ₹{item.revenue}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2.5 w-full bg-brand-surface">
+                    <div
+                      className="h-full bg-brand-blue"
+                      style={{
+                        width: `${Math.max(6, Math.round((item.quantity_sold / maxDishQty) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Branch Comparison Chart */}
+        <section className="border border-brand-border bg-white p-5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-brand-navy">
+            <Building2 className="h-4 w-4 text-brand-blue" aria-hidden="true" />
+            Branch Performance
+          </h3>
+          {!report || report.branch_comparison.length === 0 ? (
+            <p className="mt-4 text-xs text-brand-muted">No branch data yet.</p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {report.branch_comparison.map((b) => (
+                <div key={b.branch_id}>
+                  <div className="flex justify-between text-xs">
+                    <span className="truncate pr-2 text-brand-navy">{b.branch_name}</span>
+                    <span className="shrink-0 text-brand-muted">
+                      {b.orders_count} orders • ₹{b.revenue}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2.5 w-full bg-brand-surface">
+                    <div
+                      className="h-full bg-brand-navy"
+                      style={{
+                        width: `${Math.max(4, Math.round((Number(b.revenue) / maxBranchRev) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
       <CardModal
@@ -247,7 +357,7 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="h-10 w-full rounded-md border border-brand-border bg-white px-3 text-sm"
+            className="h-10 w-full border border-brand-border bg-white px-3 text-sm"
           >
             <option value="RENT">Rent</option>
             <option value="ELECTRICITY">Electricity</option>
@@ -261,7 +371,7 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
             placeholder="Title (e.g. Electricity Bill)"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="h-10 w-full rounded-md border border-brand-border bg-white px-3 text-sm"
+            className="h-10 w-full border border-brand-border bg-white px-3 text-sm"
           />
           <div className="grid grid-cols-2 gap-3">
             <input
@@ -272,14 +382,14 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
               placeholder="Amount (₹)"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="h-10 rounded-md border border-brand-border bg-white px-3 text-sm"
+              className="h-10 border border-brand-border bg-white px-3 text-sm"
             />
             <input
               required
               type="date"
               value={expenseDate}
               onChange={(e) => setExpenseDate(e.target.value)}
-              className="h-10 rounded-md border border-brand-border bg-white px-3 text-sm"
+              className="h-10 border border-brand-border bg-white px-3 text-sm"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -305,48 +415,6 @@ export function FinanceReportsPanel({ branchId }: { branchId: string }) {
                   </p>
                 </div>
                 <span className="font-medium text-brand-navy">₹{exp.amount}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardModal>
-
-      <CardModal
-        open={modal === "best_sellers"}
-        title="Best-Selling Dishes"
-        onClose={() => setModal(null)}
-      >
-        {!report || report.best_selling_items.length === 0 ? (
-          <p className="text-sm text-brand-muted">No completed sales yet.</p>
-        ) : (
-          <ul className="divide-y divide-brand-border text-sm">
-            {report.best_selling_items.map((item) => (
-              <li key={item.item_name} className="flex justify-between py-2">
-                <span className="text-brand-navy">{item.item_name}</span>
-                <span className="text-brand-muted">
-                  {item.quantity_sold} sold • ₹{item.revenue}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardModal>
-
-      <CardModal
-        open={modal === "branches"}
-        title="Branch Comparison"
-        onClose={() => setModal(null)}
-      >
-        {!report || report.branch_comparison.length === 0 ? (
-          <p className="text-sm text-brand-muted">No branch data yet.</p>
-        ) : (
-          <ul className="divide-y divide-brand-border text-sm">
-            {report.branch_comparison.map((b) => (
-              <li key={b.branch_id} className="flex justify-between py-2">
-                <span className="text-brand-navy">{b.branch_name}</span>
-                <span className="text-brand-muted">
-                  {b.orders_count} orders • ₹{b.revenue}
-                </span>
               </li>
             ))}
           </ul>

@@ -13,7 +13,7 @@ from app.core.ws_manager import ws_manager
 from app.models.enums import TableStatus
 from app.models.tables import DiningTable
 from app.models.tenant import Branch, Restaurant
-from app.modules.tables.pdf_qr import generate_table_qr_pdf
+from app.modules.tables.pdf_qr import generate_bulk_tables_qr_pdf, generate_table_qr_pdf
 from app.modules.tables.schemas import (
     PublicQrGuestInfoRequest,
     PublicQrSessionResponse,
@@ -82,6 +82,50 @@ def create_table_endpoint(
             actor=current,
             ip_address=_client_ip(request),
         )
+    )
+
+
+@tables_router.get(
+    "/qr-sheet.pdf",
+    summary="Download a single printable A4 PDF sheet containing all branch table QR codes",
+)
+def download_bulk_qr_sheet_pdf_endpoint(
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    request: Request,
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    assert_branch_access(current, restaurant_id=restaurant_id, branch_id=branch_id)
+    restaurant = db.get(Restaurant, restaurant_id)
+    branch = db.get(Branch, branch_id)
+    if restaurant is None or branch is None:
+        return Response(status_code=404)
+
+    rows = list_tables(db, restaurant_id=restaurant_id, branch_id=branch_id, actor=current)
+    origin = request.headers.get("Origin") or settings.cors_origins_list[0]
+    table_dicts = [
+        {
+            "table_number": t.table_number,
+            "label": t.label,
+            "capacity": t.capacity,
+            "scan_url": f"{origin.rstrip('/')}/qr/{t.qr_token}",
+        }
+        for t in rows
+    ]
+    pdf_bytes = generate_bulk_tables_qr_pdf(
+        restaurant_name=restaurant.name,
+        branch_name=branch.name,
+        tables=table_dicts,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="dineos-{branch.code.lower()}-all-tables-qr.pdf"'
+            )
+        },
     )
 
 

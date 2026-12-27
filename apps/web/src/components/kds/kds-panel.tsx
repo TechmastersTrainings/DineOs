@@ -9,6 +9,8 @@ import {
   Radio,
   RefreshCw,
   ShieldAlert,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CardModal, SquareActionCard } from "@/components/ui/square-card";
@@ -19,6 +21,7 @@ import {
   type KdsPerformanceRecord,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { playKitchenOrderChime } from "@/lib/chime";
 import { publicEnv } from "@/lib/env";
 
 const STATIONS = ["ALL", "HOT", "COLD", "GRILL", "BAR", "DESSERT", "PACKING"] as const;
@@ -36,7 +39,9 @@ export function KdsPanel() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [selectedTicket, setSelectedTicket] = useState<KdsOrderRecord | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const prevOrderCountRef = useRef<number>(0);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -81,6 +86,10 @@ export function KdsPanel() {
       const kitchenTickets = queueRows.filter(
         (q) => !(q.source === "QR" && q.status === "PENDING"),
       );
+      if (soundEnabled && prevOrderCountRef.current > 0 && kitchenTickets.length > prevOrderCountRef.current) {
+        playKitchenOrderChime();
+      }
+      prevOrderCountRef.current = kitchenTickets.length;
       setQueue(kitchenTickets);
       setPerf(perfData);
       setSelectedTicket((prev) =>
@@ -92,7 +101,7 @@ export function KdsPanel() {
         text: err instanceof Error ? err.message : "Failed to load kitchen queue.",
       });
     }
-  }, [accessToken, restaurantId, branchId, stationFilter]);
+  }, [accessToken, restaurantId, branchId, stationFilter, soundEnabled]);
 
   useEffect(() => {
     void loadBranches();
@@ -212,6 +221,22 @@ export function KdsPanel() {
           <Radio className="h-3.5 w-3.5" aria-hidden="true" />
           {wsConnected ? "KDS Live" : "Reconnecting..."}
         </span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            const next = !soundEnabled;
+            setSoundEnabled(next);
+            if (next) playKitchenOrderChime();
+          }}
+        >
+          {soundEnabled ? (
+            <Volume2 className="h-3.5 w-3.5 text-brand-blue" aria-hidden="true" />
+          ) : (
+            <VolumeX className="h-3.5 w-3.5 text-brand-muted" aria-hidden="true" />
+          )}
+          {soundEnabled ? "Sound On" : "Muted"}
+        </Button>
       </div>
 
       <div className="flex flex-wrap gap-2">

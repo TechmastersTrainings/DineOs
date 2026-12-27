@@ -28,6 +28,9 @@ from app.modules.menu.schemas import (
     PublicMenuResponse,
     QrOrderCreateRequest,
     QrOrderResponse,
+    QrRecommendItem,
+    QrRecommendRequest,
+    QrRecommendResponse,
     ScannedMenuItemDraft,
     ServiceRequestCreate,
     ServiceRequestResponse,
@@ -254,6 +257,75 @@ def public_feedback_endpoint(
     return FeedbackResponse.model_validate(
         submit_customer_feedback(db, qr_token=qr_token, payload=payload)
     )
+
+
+@public_menu_router.post(
+    "/recommend",
+    response_model=QrRecommendResponse,
+    summary="AI-assisted dish recommendations grounded strictly in the live menu",
+)
+def public_recommend_endpoint(
+    qr_token: str,
+    payload: QrRecommendRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> QrRecommendResponse:
+    enforce_rate_limit(request, scope="public_qr_recommend", limit=25)
+    menu = get_public_menu(db, qr_token=qr_token)
+    pref = payload.preference.lower().strip()
+
+    want_veg = "veg" in pref and "non" not in pref and "non-veg" not in pref
+    want_nonveg = "non-veg" in pref or "nonveg" in pref or "chicken" in pref or "meat" in pref
+    want_jain = "jain" in pref
+
+    import re
+
+    budget_match = re.search(r"(?:under|below|max|<=?)\s*₹?\s*(\d+)", pref)
+    max_budget = float(budget_match.group(1)) if budget_match else None
+
+    keywords = [w for w in re.findall(r"[a-z]{3,}", pref) if w not in {"the", "for", "and", "with"}]
+
+    scored: list[tuple[int, MenuItem]] = []
+    for item in menu.items:
+        price = float(item.base_price)
+        diet = item.dietary_type.value
+        if want_veg and diet not in {"VEG", "VEGAN", "JAIN"}:
+            continue
+        if want_nonveg and diet != "NON_VEG":
+            continue
+        if want_jain and diet != "JAIN":
+            continue
+        if max_budget is not None and price > max_budget:
+            continue
+
+        score = 1
+        haystack = f"{item.name} {item.description or ''} {diet}".lower()
+        for kw in keywords:
+            if kw in haystack:
+                score += 3
+        scored.append((score, item))
+
+    scored.sort(key=lambda pair: (-pair[0], float(pair[1].base_price)))
+    picked = [pair[1] for pair in scored[:4]]
+    if not picked:
+        picked = list(menu.items[:3])
+        summary = "No exact match for that filter — here are popular options from our menu."
+    else:
+        summary = f'Recommended {len(picked)} dish(es) matching "{payload.preference.strip()}".'
+
+    recs = [
+        QrRecommendItem(
+            item_id=item.id,
+            name=item.name,
+            price=item.base_price,
+            dietary_type=item.dietary_type,
+            reason=(
+                f"{item.dietary_type.value.replace('_', ' ').title()} option at ₹{item.base_price}"
+            ),
+        )
+        for item in picked
+    ]
+    return QrRecommendResponse(summary=summary, recommendations=recs)
 
 
 @menu_router.post(

@@ -12,6 +12,8 @@ import {
   RefreshCw,
   ShieldAlert,
   UtensilsCrossed,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type { OrderStatus } from "@dineos/shared";
 import { Button } from "@/components/ui/button";
@@ -25,6 +27,7 @@ import {
   type TableRecord,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { playWaiterReadyChime } from "@/lib/chime";
 import { publicEnv } from "@/lib/env";
 
 const STAFF_NEXT_STATUS: Partial<Record<OrderStatus, { next: OrderStatus; label: string }>> = {
@@ -125,6 +128,8 @@ export function OrdersBoardPanel({
   const [menuCatalog, setMenuCatalog] = useState<MenuItemRecord[]>([]);
   const [addMenuItemId, setAddMenuItemId] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const prevReadyCountRef = useRef<number>(0);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -252,6 +257,15 @@ export function OrdersBoardPanel({
         : [],
     [isWaiter, orders, collectedIds, isMyOrder],
   );
+
+  // Chime notification when Kitchen marks an assigned order READY
+  useEffect(() => {
+    if (!isWaiter) return;
+    if (soundEnabled && myReadyOrders.length > prevReadyCountRef.current) {
+      playWaiterReadyChime();
+    }
+    prevReadyCountRef.current = myReadyOrders.length;
+  }, [isWaiter, soundEnabled, myReadyOrders.length]);
 
   const handleTransition = async (orderId: string, nextStatus: OrderStatus, reason?: string) => {
     if (!accessToken || !restaurantId || !branchId) return;
@@ -409,6 +423,24 @@ export function OrdersBoardPanel({
           <Radio className="h-3.5 w-3.5" aria-hidden="true" />
           {wsConnected ? "Live Connected" : "Reconnecting..."}
         </span>
+        {isWaiter ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              if (next) playWaiterReadyChime();
+            }}
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5 text-brand-blue" aria-hidden="true" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 text-brand-muted" aria-hidden="true" />
+            )}
+            {soundEnabled ? "Chime On" : "Muted"}
+          </Button>
+        ) : null}
       </div>
 
       {/* Targeted Kitchen-Ready Notification (ONLY for the Waiter assigned to that table) */}

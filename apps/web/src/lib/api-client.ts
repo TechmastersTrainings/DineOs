@@ -309,6 +309,7 @@ export interface PublicMenuRecord {
   restaurant_name: string;
   branch_name: string;
   table_number: string;
+  assigned_waiter_name?: string | null;
   currency_code: string;
   accepts_qr_ordering: boolean;
   categories: MenuCategoryRecord[];

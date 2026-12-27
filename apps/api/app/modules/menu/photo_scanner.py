@@ -116,8 +116,7 @@ async def analyze_menu_photo(*, image_bytes: bytes, content_type: str) -> list[d
     if response is None:
         raise AppError(
             message=(
-                f"Vision API rejected the request ({last_err}). "
-                "Check GEMINI_API_KEY and retry."
+                f"Vision API rejected the request ({last_err}). Check GEMINI_API_KEY and retry."
             ),
             status_code=502,
             code="VISION_API_ERROR",

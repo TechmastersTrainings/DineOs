@@ -103,6 +103,7 @@ class PublicMenuResponse(BaseModel):
     restaurant_name: str
     branch_name: str
     table_number: str
+    assigned_waiter_name: str | None = None
     currency_code: str
     accepts_qr_ordering: bool
     categories: list[CategoryResponse]
@@ -190,3 +191,20 @@ class MenuBulkImportRequest(BaseModel):
 class MenuBulkImportResponse(BaseModel):
     categories_created: int
     items_created: int
+
+
+class QrRecommendRequest(BaseModel):
+    preference: str = Field(min_length=2, max_length=240)
+
+
+class QrRecommendItem(BaseModel):
+    item_id: uuid.UUID
+    name: str
+    price: Decimal
+    dietary_type: DietaryType
+    reason: str
+
+
+class QrRecommendResponse(BaseModel):
+    summary: str
+    recommendations: list[QrRecommendItem]
