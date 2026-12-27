@@ -7,12 +7,15 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.audit import record_audit_log
 from app.core.exceptions import AppError
 from app.core.permissions import AuthenticatedUser, assert_branch_access
+from app.models.auth import User
 from app.models.enums import OrderStatus, UserRole
 from app.models.menu import CustomerOrder, OrderStatusHistory
+from app.models.notifications import NotificationRecord
 from app.modules.kds.schemas import (
     KdsItemResponse,
     KdsOrderResponse,
     KdsPerformanceResponse,
+    KdsSlaCheckResponse,
 )
 
 DELAY_THRESHOLD_MINUTES = 15
@@ -286,4 +289,89 @@ def get_kds_performance(
         average_prep_minutes=avg_prep,
         delay_threshold_minutes=DELAY_THRESHOLD_MINUTES,
         station_counts=station_counts,
+    )
+
+
+def check_and_escalate_sla(
+    db: Session,
+    *,
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    actor: AuthenticatedUser,
+) -> KdsSlaCheckResponse:
+    """Detect delayed kitchen tickets and escalate deduplicated alerts to Owners/Managers."""
+    _ensure_kds_role(actor)
+    assert_branch_access(actor, restaurant_id=restaurant_id, branch_id=branch_id)
+    now = datetime.now(UTC)
+
+    active_orders = list(
+        db.scalars(
+            select(CustomerOrder).where(
+                CustomerOrder.restaurant_id == restaurant_id,
+                CustomerOrder.branch_id == branch_id,
+                CustomerOrder.status.in_(ACTIVE_KDS_STATUSES),
+            )
+        ).all()
+    )
+
+    delayed_orders: list[tuple[CustomerOrder, int]] = []
+    for order in active_orders:
+        # Unreviewed QR orders sit with the waiter before entering kitchen SLA.
+        if order.source == "QR" and order.status == OrderStatus.PENDING:
+            continue
+        ref = _as_utc(order.prep_started_at) or _as_utc(order.created_at) or now
+        elapsed_mins = int(max(0.0, (now - ref).total_seconds() / 60.0))
+        if elapsed_mins >= DELAY_THRESHOLD_MINUTES:
+            delayed_orders.append((order, elapsed_mins))
+
+    if not delayed_orders:
+        return KdsSlaCheckResponse(delayed_count=0, alerts_sent=0, delayed_order_numbers=[])
+
+    recipients = list(
+        db.scalars(
+            select(User).where(
+                User.restaurant_id == restaurant_id,
+                User.role.in_((UserRole.OWNER, UserRole.MANAGER)),
+                User.is_active.is_(True),
+            )
+        ).all()
+    )
+
+    alerts_sent = 0
+    for order, elapsed_mins in delayed_orders:
+        title = f"SLA Alert: {order.order_number} delayed"
+        for recipient in recipients:
+            existing = db.scalar(
+                select(NotificationRecord.id).where(
+                    NotificationRecord.restaurant_id == restaurant_id,
+                    NotificationRecord.recipient_user_id == recipient.id,
+                    NotificationRecord.title == title,
+                    NotificationRecord.is_read.is_(False),
+                )
+            )
+            if existing is not None:
+                continue
+            db.add(
+                NotificationRecord(
+                    restaurant_id=restaurant_id,
+                    recipient_user_id=recipient.id,
+                    channel="IN_APP",
+                    priority="HIGH",
+                    title=title,
+                    body=(
+                        f"Order {order.order_number} has been in {order.status.value} "
+                        f"for {elapsed_mins} min (SLA limit: {DELAY_THRESHOLD_MINUTES} min)."
+                    ),
+                    delivery_status="DELIVERED",
+                )
+            )
+            alerts_sent += 1
+
+    if alerts_sent > 0:
+        db.commit()
+
+    return KdsSlaCheckResponse(
+        delayed_count=len(delayed_orders),
+        alerts_sent=alerts_sent,
+        delayed_order_numbers=[o.order_number for o, _ in delayed_orders],
     )

@@ -84,3 +84,9 @@ class InventoryValuationResponse(BaseModel):
     total_ingredients: int
     low_stock_count: int
     total_stock_value: Decimal
+
+
+class Auto86SyncResponse(BaseModel):
+    disabled_items: list[str]
+    enabled_items: list[str]
+    notifications_sent: int

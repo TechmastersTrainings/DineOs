@@ -42,6 +42,7 @@ export function KdsPanel() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const prevOrderCountRef = useRef<number>(0);
+  const prevDelayedCountRef = useRef<number>(0);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -92,6 +93,14 @@ export function KdsPanel() {
       prevOrderCountRef.current = kitchenTickets.length;
       setQueue(kitchenTickets);
       setPerf(perfData);
+      if (perfData.delayed_order_count > prevDelayedCountRef.current) {
+        if (soundEnabled) playKitchenOrderChime();
+        void apiRequest(`/restaurants/${restaurantId}/branches/${branchId}/kds/check-sla`, {
+          method: "POST",
+          accessToken,
+        }).catch(() => undefined);
+      }
+      prevDelayedCountRef.current = perfData.delayed_order_count;
       setSelectedTicket((prev) =>
         prev ? kitchenTickets.find((q) => q.id === prev.id) ?? null : null,
       );
@@ -147,6 +156,29 @@ export function KdsPanel() {
       socket?.close();
     };
   }, [accessToken, restaurantId, branchId, loadKds]);
+
+  const handleEscalateSla = async () => {
+    if (!accessToken || !restaurantId || !branchId) return;
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ delayed_count: number; alerts_sent: number }>(
+        `/restaurants/${restaurantId}/branches/${branchId}/kds/check-sla`,
+        { method: "POST", accessToken },
+      );
+      setNotice({
+        type: "success",
+        text:
+          res.delayed_count === 0
+            ? "All kitchen orders are on time."
+            : `Escalated ${res.delayed_count} delayed ticket(s) (${res.alerts_sent} new alert(s) sent).`,
+      });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Unable to escalate delayed tickets.",
+      });
+    }
+  };
 
   const handleAcceptOrder = async (orderId: string) => {
     if (!accessToken || !restaurantId || !branchId) return;
@@ -281,13 +313,13 @@ export function KdsPanel() {
           icon={AlertTriangle}
           title="Delayed"
           subtitle={`${perf?.delayed_order_count ?? 0} order(s)`}
-          badge={(perf?.delayed_order_count ?? 0) > 0 ? "Alert" : "On time"}
+          badge={(perf?.delayed_order_count ?? 0) > 0 ? "Escalate" : "On time"}
           badgeClassName={
             (perf?.delayed_order_count ?? 0) > 0
               ? "border-red-200 bg-red-50 text-brand-error"
               : "border-green-200 bg-green-50 text-green-800"
           }
-          onClick={() => void loadKds()}
+          onClick={() => void handleEscalateSla()}
         />
         <SquareActionCard
           icon={Clock}

@@ -47,3 +47,9 @@ class KdsPerformanceResponse(BaseModel):
     average_prep_minutes: float
     delay_threshold_minutes: int
     station_counts: dict[str, int]
+
+
+class KdsSlaCheckResponse(BaseModel):
+    delayed_count: int
+    alerts_sent: int
+    delayed_order_numbers: list[str]

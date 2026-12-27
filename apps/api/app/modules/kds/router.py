@@ -10,9 +10,11 @@ from app.modules.kds.schemas import (
     KdsItemStatusRequest,
     KdsOrderResponse,
     KdsPerformanceResponse,
+    KdsSlaCheckResponse,
 )
 from app.modules.kds.service import (
     accept_kds_order,
+    check_and_escalate_sla,
     get_kds_performance,
     get_kds_queue,
     update_kds_item_status,
@@ -130,3 +132,33 @@ def kds_performance_endpoint(
         branch_id=branch_id,
         actor=current,
     )
+
+
+@kds_router.post(
+    "/check-sla",
+    response_model=KdsSlaCheckResponse,
+    summary="Escalate delayed kitchen tickets to Owners and Managers",
+)
+async def kds_check_sla_endpoint(
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> KdsSlaCheckResponse:
+    result = check_and_escalate_sla(
+        db,
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+        actor=current,
+    )
+    if result.alerts_sent > 0:
+        await ws_manager.broadcast_event(
+            restaurant_id=restaurant_id,
+            branch_id=branch_id,
+            event="kds.sla_alert",
+            payload={
+                "delayed_count": result.delayed_count,
+                "delayed_order_numbers": result.delayed_order_numbers,
+            },
+        )
+    return result

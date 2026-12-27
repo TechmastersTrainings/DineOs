@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.permissions import AuthenticatedUser, get_current_user
 from app.modules.inventory.schemas import (
+    Auto86SyncResponse,
     BranchTransferRequest,
     IngredientCreateRequest,
     IngredientResponse,
@@ -23,6 +24,7 @@ from app.modules.inventory.service import (
     list_movements,
     map_recipe_ingredient,
     record_stock_movement,
+    sync_menu_availability,
     transfer_stock_between_branches,
 )
 
@@ -215,6 +217,25 @@ def valuation_endpoint(
     db: Session = Depends(get_db),
 ) -> InventoryValuationResponse:
     return get_inventory_valuation(
+        db,
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+        actor=current,
+    )
+
+
+@inventory_router.post(
+    "/sync-availability",
+    response_model=Auto86SyncResponse,
+    summary="Auto-86 menu items whose recipe stock is exhausted",
+)
+def sync_availability_endpoint(
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Auto86SyncResponse:
+    return sync_menu_availability(
         db,
         restaurant_id=restaurant_id,
         branch_id=branch_id,

@@ -23,22 +23,35 @@ const features = [
 
 const plans = [
   {
-    name: "Starter",
-    price: "₹999 – ₹1,499",
-    note: "per month • 1 branch",
-    points: ["QR ordering & digital menu", "Kitchen & waiter screens", "Up to 10 staff"],
+    name: "DineOS Standard",
+    price: "₹1,499",
+    note: "first month • then ₹999 / month",
+    points: [
+      "Complete onboarding & QR table setup",
+      "QR ordering, digital menu & AI helper",
+      "Waiter, Kitchen (KDS) & Owner portals",
+      "WhatsApp receipts, inventory & reports",
+    ],
+    cta: "Get Started",
   },
   {
-    name: "Growth",
-    price: "₹2,499 – ₹3,999",
-    note: "per month • up to 3 branches",
-    points: ["Everything in Starter", "GST billing & inventory", "Reports & CRM"],
+    name: "Monthly Renewal",
+    price: "₹999",
+    note: "per month • from month 2 onwards",
+    points: [
+      "Unlimited table QR orders",
+      "Real-time kitchen & waiter alerts",
+      "Auto-86 stock sync & EOD summary",
+      "GST billing, analytics & support",
+    ],
+    cta: "Start Now",
   },
   {
     name: "Enterprise",
     price: "Custom",
     note: "for larger chains",
     points: ["Unlimited branch options", "Multi-branch reports", "Priority support"],
+    cta: "Contact Us",
   },
 ];
 
@@ -52,8 +65,8 @@ const faqs = [
     a: "Yes. You can add branches, staff, menus, and view reports from a single owner account.",
   },
   {
-    q: "Is there any fee to try DineOS?",
-    a: "No. Create your restaurant account and start setting up your tables and menu for free.",
+    q: "How does DineOS pricing work?",
+    a: "It is ₹1,499 for your first month (includes onboarding & setup), and ₹999 per month after that.",
   },
 ];
 
@@ -229,7 +242,7 @@ export default function HomePage() {
                     href="/onboard"
                     className="mt-6 inline-flex h-10 items-center justify-center rounded-md border border-brand-border bg-white px-4 text-sm font-medium text-brand-navy transition-colors hover:bg-brand-surface"
                   >
-                    Start Free
+                    {plan.cta}
                   </Link>
                 </div>
               ))}

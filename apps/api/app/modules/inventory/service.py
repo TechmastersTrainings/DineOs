@@ -7,11 +7,14 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.audit import record_audit_log
 from app.core.exceptions import AppError
 from app.core.permissions import AuthenticatedUser, assert_branch_access
+from app.models.auth import User
 from app.models.enums import UserRole
 from app.models.inventory import Ingredient, RecipeIngredient, StockMovement
 from app.models.menu import CustomerOrder, MenuItem
+from app.models.notifications import NotificationRecord
 from app.models.tenant import Branch
 from app.modules.inventory.schemas import (
+    Auto86SyncResponse,
     BranchTransferRequest,
     IngredientCreateRequest,
     IngredientResponse,
@@ -216,6 +219,7 @@ def record_stock_movement(
         details={"delta": str(delta), "balance": str(new_balance)},
         ip_address=ip_address,
     )
+    _sync_menu_availability_internal(db, restaurant_id=restaurant_id, branch_id=branch_id)
     db.commit()
     db.refresh(ing)
     return _to_response(ing)
@@ -365,6 +369,7 @@ def deduct_stock_for_order(
             )
             deductions += 1
 
+    _sync_menu_availability_internal(db, restaurant_id=restaurant_id, branch_id=branch_id)
     db.commit()
     return deductions
 
@@ -455,9 +460,158 @@ def transfer_stock_between_branches(
             created_by_user_id=actor.user.id,
         )
     )
+    _sync_menu_availability_internal(db, restaurant_id=restaurant_id, branch_id=branch_id)
+    _sync_menu_availability_internal(db, restaurant_id=restaurant_id, branch_id=target_branch.id)
     db.commit()
     db.refresh(src)
     return _to_response(src)
+
+
+def _notify_managers_auto86(
+    db: Session,
+    *,
+    restaurant_id: uuid.UUID,
+    disabled_items: list[str],
+    enabled_items: list[str],
+) -> int:
+    if not disabled_items and not enabled_items:
+        return 0
+    recipients = list(
+        db.scalars(
+            select(User).where(
+                User.restaurant_id == restaurant_id,
+                User.role.in_((UserRole.OWNER, UserRole.MANAGER)),
+                User.is_active.is_(True),
+            )
+        ).all()
+    )
+    sent = 0
+    for recipient in recipients:
+        if disabled_items:
+            db.add(
+                NotificationRecord(
+                    restaurant_id=restaurant_id,
+                    recipient_user_id=recipient.id,
+                    channel="IN_APP",
+                    priority="HIGH",
+                    title=f"Auto-86: {len(disabled_items)} dish(es) paused",
+                    body=(
+                        "Paused on QR menu due to low recipe stock: "
+                        + ", ".join(disabled_items[:5])
+                        + ("..." if len(disabled_items) > 5 else "")
+                    ),
+                    delivery_status="DELIVERED",
+                )
+            )
+            sent += 1
+        if enabled_items:
+            db.add(
+                NotificationRecord(
+                    restaurant_id=restaurant_id,
+                    recipient_user_id=recipient.id,
+                    channel="IN_APP",
+                    priority="NORMAL",
+                    title=f"Back in stock: {len(enabled_items)} dish(es) restored",
+                    body=(
+                        "Re-enabled on QR menu after restocking: "
+                        + ", ".join(enabled_items[:5])
+                        + ("..." if len(enabled_items) > 5 else "")
+                    ),
+                    delivery_status="DELIVERED",
+                )
+            )
+            sent += 1
+    return sent
+
+
+def _sync_menu_availability_internal(
+    db: Session,
+    *,
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+) -> tuple[list[str], list[str], int]:
+    """Check mapped recipe ingredients in a branch and toggle MenuItem availability."""
+    branch_ing_ids = list(
+        db.scalars(
+            select(Ingredient.id).where(
+                Ingredient.restaurant_id == restaurant_id,
+                Ingredient.branch_id == branch_id,
+            )
+        ).all()
+    )
+    if not branch_ing_ids:
+        return [], [], 0
+
+    recipes = list(
+        db.scalars(
+            select(RecipeIngredient).where(
+                RecipeIngredient.restaurant_id == restaurant_id,
+                RecipeIngredient.ingredient_id.in_(branch_ing_ids),
+            )
+        ).all()
+    )
+    if not recipes:
+        return [], [], 0
+
+    by_menu_item: dict[uuid.UUID, list[RecipeIngredient]] = {}
+    for recipe in recipes:
+        by_menu_item.setdefault(recipe.menu_item_id, []).append(recipe)
+
+    ing_map = {
+        ing.id: ing
+        for ing in db.scalars(select(Ingredient).where(Ingredient.id.in_(branch_ing_ids))).all()
+    }
+
+    disabled_items: list[str] = []
+    enabled_items: list[str] = []
+
+    for menu_item_id, item_recipes in by_menu_item.items():
+        menu_item = db.get(MenuItem, menu_item_id)
+        if menu_item is None or menu_item.restaurant_id != restaurant_id:
+            continue
+        has_enough = all(
+            (ing_map.get(r.ingredient_id) is not None)
+            and Decimal(ing_map[r.ingredient_id].current_stock) >= Decimal(r.quantity_per_unit)
+            for r in item_recipes
+        )
+        if not has_enough and menu_item.is_available:
+            menu_item.is_available = False
+            disabled_items.append(menu_item.name)
+        elif has_enough and not menu_item.is_available:
+            menu_item.is_available = True
+            enabled_items.append(menu_item.name)
+
+    sent = _notify_managers_auto86(
+        db,
+        restaurant_id=restaurant_id,
+        disabled_items=disabled_items,
+        enabled_items=enabled_items,
+    )
+    return disabled_items, enabled_items, sent
+
+
+def sync_menu_availability(
+    db: Session,
+    *,
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    actor: AuthenticatedUser,
+) -> Auto86SyncResponse:
+    """Explicitly sync menu item availability against branch recipe stock."""
+    _ensure_inventory_role(actor)
+    assert_branch_access(actor, restaurant_id=restaurant_id, branch_id=branch_id)
+    disabled, enabled, sent = _sync_menu_availability_internal(
+        db,
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+    )
+    if disabled or enabled:
+        db.commit()
+    return Auto86SyncResponse(
+        disabled_items=disabled,
+        enabled_items=enabled,
+        notifications_sent=sent,
+    )
 
 
 def get_inventory_valuation(

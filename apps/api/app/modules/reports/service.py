@@ -9,14 +9,16 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.exceptions import AppError
 from app.core.permissions import AuthenticatedUser, assert_restaurant_access
-from app.models.billing import Invoice
+from app.models.billing import Invoice, PaymentRecord
 from app.models.crm import CustomerProfile
 from app.models.enums import OrderStatus, TableStatus, UserRole
+from app.models.inventory import Ingredient
 from app.models.menu import CustomerOrder
 from app.models.tables import DiningTable
-from app.models.tenant import Branch
+from app.models.tenant import Branch, Restaurant
 from app.modules.reports.schemas import (
     BranchComparisonMetric,
+    EodSummaryResponse,
     PeakHourMetric,
     SalesReportResponse,
     TopItemMetric,
@@ -203,3 +205,147 @@ def export_sales_report_csv(
             ]
         )
     return buf.getvalue()
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def build_eod_summary(
+    db: Session,
+    *,
+    restaurant_id: uuid.UUID,
+    actor: AuthenticatedUser,
+    branch_id: uuid.UUID | None = None,
+) -> EodSummaryResponse:
+    """Build today's End-of-Day owner digest with a ready-to-send WhatsApp message."""
+    _ensure_owner_or_admin(actor)
+    assert_restaurant_access(actor, restaurant_id)
+
+    now = datetime.now(UTC)
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    restaurant = db.get(Restaurant, restaurant_id)
+    restaurant_name = restaurant.name if restaurant else "DineOS Restaurant"
+
+    orders_q = (
+        select(CustomerOrder)
+        .where(
+            CustomerOrder.restaurant_id == restaurant_id,
+            CustomerOrder.created_at >= day_start,
+        )
+        .options(selectinload(CustomerOrder.items))
+    )
+    inv_q = select(Invoice).where(
+        Invoice.restaurant_id == restaurant_id,
+        Invoice.created_at >= day_start,
+    )
+    pay_q = select(PaymentRecord).where(
+        PaymentRecord.restaurant_id == restaurant_id,
+        PaymentRecord.created_at >= day_start,
+        PaymentRecord.status == "CONFIRMED",
+    )
+    ing_q = select(Ingredient).where(Ingredient.restaurant_id == restaurant_id)
+    if branch_id is not None:
+        orders_q = orders_q.where(CustomerOrder.branch_id == branch_id)
+        inv_q = inv_q.where(Invoice.branch_id == branch_id)
+        pay_q = pay_q.where(PaymentRecord.branch_id == branch_id)
+        ing_q = ing_q.where(Ingredient.branch_id == branch_id)
+
+    orders = list(db.scalars(orders_q).all())
+    invoices = list(db.scalars(inv_q).all())
+    payments = list(db.scalars(pay_q).all())
+    ingredients = list(db.scalars(ing_q).all())
+
+    completed_orders = sum(1 for o in orders if o.status == OrderStatus.COMPLETED)
+    cancelled_orders = sum(1 for o in orders if o.status == OrderStatus.CANCELLED)
+
+    gross_rev = _money(sum((Decimal(i.subtotal_amount) for i in invoices), Decimal("0.00")))
+    discounts = _money(sum((Decimal(i.discount_amount) for i in invoices), Decimal("0.00")))
+    refunds = _money(sum((Decimal(i.refunded_amount) for i in invoices), Decimal("0.00")))
+    net_rev = _money(gross_rev - discounts - refunds)
+
+    cash_total = _money(
+        sum((Decimal(p.amount) for p in payments if p.method.upper() == "CASH"), Decimal("0.00"))
+    )
+    upi_total = _money(
+        sum((Decimal(p.amount) for p in payments if p.method.upper() == "UPI"), Decimal("0.00"))
+    )
+    card_total = _money(
+        sum((Decimal(p.amount) for p in payments if p.method.upper() == "CARD"), Decimal("0.00"))
+    )
+
+    low_stock_count = sum(
+        1 for ing in ingredients if Decimal(ing.current_stock) <= Decimal(ing.min_stock_level)
+    )
+
+    active_kds_q = select(CustomerOrder).where(
+        CustomerOrder.restaurant_id == restaurant_id,
+        CustomerOrder.status.in_(
+            (OrderStatus.PENDING, OrderStatus.ACCEPTED, OrderStatus.PREPARING)
+        ),
+    )
+    if branch_id is not None:
+        active_kds_q = active_kds_q.where(CustomerOrder.branch_id == branch_id)
+    delayed_kds_count = 0
+    for order in db.scalars(active_kds_q).all():
+        if order.source == "QR" and order.status == OrderStatus.PENDING:
+            continue
+        ref = _as_utc(order.prep_started_at) or _as_utc(order.created_at) or now
+        if (now - ref).total_seconds() / 60.0 >= 15:
+            delayed_kds_count += 1
+
+    item_totals: dict[str, tuple[int, Decimal]] = {}
+    for order in orders:
+        if order.status == OrderStatus.CANCELLED:
+            continue
+        for line in order.items:
+            qty, rev = item_totals.get(line.item_name_snapshot, (0, Decimal("0.00")))
+            item_totals[line.item_name_snapshot] = (
+                qty + line.quantity,
+                _money(rev + Decimal(line.line_total)),
+            )
+    top_items = [
+        TopItemMetric(item_name=name, quantity_sold=qty, revenue=rev)
+        for name, (qty, rev) in sorted(
+            item_totals.items(),
+            key=lambda entry: entry[1][0],
+            reverse=True,
+        )[:5]
+    ]
+
+    date_str = now.date().isoformat()
+    lines = [
+        f"*{restaurant_name} — EOD Summary ({date_str})*",
+        f"Orders: {len(orders)} (Completed: {completed_orders}, Cancelled: {cancelled_orders})",
+        f"Gross Revenue: INR {gross_rev}",
+        f"Discounts: INR {discounts}",
+        f"Net Revenue: INR {net_rev}",
+        f"Cash: INR {cash_total} | UPI: INR {upi_total} | Card: INR {card_total}",
+        f"Low-Stock Alerts: {low_stock_count} | Delayed Kitchen Tickets: {delayed_kds_count}",
+    ]
+    if top_items:
+        lines.append("Top Dishes:")
+        for idx, item in enumerate(top_items, start=1):
+            lines.append(f"{idx}. {item.item_name} ({item.quantity_sold} sold)")
+    lines.append("")
+    lines.append("DineOs, powered by TechmastersInnovation.")
+
+    return EodSummaryResponse(
+        report_date=date_str,
+        restaurant_name=restaurant_name,
+        total_orders=len(orders),
+        completed_orders=completed_orders,
+        cancelled_orders=cancelled_orders,
+        gross_revenue=gross_rev,
+        discounts=discounts,
+        net_revenue=net_rev,
+        cash_total=cash_total,
+        upi_total=upi_total,
+        card_total=card_total,
+        low_stock_count=low_stock_count,
+        delayed_kds_count=delayed_kds_count,
+        top_items=top_items,
+        whatsapp_message="\n".join(lines),
+    )
