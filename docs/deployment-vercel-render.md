@@ -37,3 +37,5 @@ git push -u origin main
 - [ ] Set a strong production password for `techmastersinnovations@gmail.com` (`SUPER_ADMIN`).
 - [ ] Confirm `/api/v1/health/ready` returns `database: connected` and `redis: connected`.
 - [ ] Note on cross-origin cookies: if Vercel and Render are on different domains, browsers may restrict `HttpOnly` refresh cookies (`SameSite=Lax`). For seamless refresh tokens in production, map a custom subdomain (e.g., `app.yourdomain.com` on Vercel and `api.yourdomain.com` on Render).
+Access to fetch at 'https://dineos-1-nd1v.onrender.com/api/v1/auth/refresh' from origin 'https://web-mu-sandy-78.vercel.app' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+dineos-1-nd1v.onrender.com/api/v1/auth/refresh:1  Failed to load resource: net::ERR_FAILED
