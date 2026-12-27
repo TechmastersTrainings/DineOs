@@ -42,6 +42,28 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const SESSION_HINT_KEY = "dineos_has_session";
+
+function setSessionHint(present: boolean) {
+  try {
+    if (present) {
+      window.localStorage.setItem(SESSION_HINT_KEY, "1");
+    } else {
+      window.localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function hasSessionHint(): boolean {
+  try {
+    return window.localStorage.getItem(SESSION_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   // Kept strictly in memory (never localStorage) to reduce XSS token theft risk.
@@ -55,16 +77,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       setAccessToken(data.access_token);
       setUser(data.user);
+      setSessionHint(true);
       return true;
     } catch {
       setAccessToken(null);
       setUser(null);
+      setSessionHint(false);
       return false;
     }
   }, []);
 
   useEffect(() => {
     let active = true;
+    if (!hasSessionHint()) {
+      setInitializing(false);
+      return;
+    }
     void refreshSession().finally(() => {
       if (active) setInitializing(false);
     });
@@ -80,6 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     setAccessToken(data.access_token);
     setUser(data.user);
+    setSessionHint(true);
     return data.user;
   }, []);
 
@@ -88,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: "POST",
       body: JSON.stringify(payload),
     });
+    setSessionHint(true);
     setAccessToken(data.access_token);
     setUser(data.user);
     return data.user;

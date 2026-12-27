@@ -72,6 +72,8 @@ def _ensure_active_session(db: Session, table: DiningTable) -> TableSession:
         )
     )
     if session is not None:
+        if table.status in {TableStatus.AVAILABLE, TableStatus.CLEANING, TableStatus.RESERVED}:
+            table.status = TableStatus.OCCUPIED
         return session
     session = TableSession(
         restaurant_id=table.restaurant_id,

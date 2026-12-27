@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = False
 
+    # Optional Gemini Vision API key for AI menu photo scanning
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.0-flash"
+
     @property
     def cors_origins_list(self) -> list[str]:
         origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

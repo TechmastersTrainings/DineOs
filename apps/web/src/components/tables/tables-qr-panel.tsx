@@ -104,7 +104,29 @@ export function TablesAndQrPanel({ allowManage }: { allowManage: boolean }) {
 
   useEffect(() => {
     void loadBranchTables();
-  }, [loadBranchTables]);
+    if (!accessToken || !restaurantId || !branchId) return;
+    const timer = setInterval(() => {
+      void loadBranchTables();
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [loadBranchTables, accessToken, restaurantId, branchId]);
+
+  // Real-time WebSocket sync so table occupancy updates instantly (AVAILABLE -> OCCUPIED)
+  useEffect(() => {
+    if (!accessToken || !restaurantId || !branchId) return;
+    let active = true;
+    const wsBase = publicEnv.NEXT_PUBLIC_API_URL.replace(/^http/, "ws");
+    const socket = new WebSocket(
+      `${wsBase}/ws/restaurants/${restaurantId}/branches/${branchId}?token=${encodeURIComponent(accessToken)}`,
+    );
+    socket.onmessage = () => {
+      if (active) void loadBranchTables();
+    };
+    return () => {
+      active = false;
+      socket.close();
+    };
+  }, [accessToken, restaurantId, branchId, loadBranchTables]);
 
   const handleCreateTable = async (event: FormEvent) => {
     event.preventDefault();

@@ -1,25 +1,34 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.audit import record_audit_log
 from app.core.database import get_db
-from app.core.permissions import AuthenticatedUser, get_current_user
+from app.core.exceptions import AppError
+from app.core.permissions import AuthenticatedUser, assert_restaurant_access, get_current_user
 from app.core.rate_limit import enforce_rate_limit
 from app.core.ws_manager import ws_manager
+from app.models.enums import UserRole
+from app.models.menu import MenuCategory, MenuItem
 from app.models.tables import DiningTable
+from app.modules.menu.photo_scanner import analyze_menu_photo
 from app.modules.menu.schemas import (
     CategoryCreateRequest,
     CategoryResponse,
     FeedbackCreateRequest,
     FeedbackResponse,
+    MenuBulkImportRequest,
+    MenuBulkImportResponse,
     MenuItemCreateRequest,
     MenuItemResponse,
     MenuItemUpdateRequest,
+    MenuPhotoScanResponse,
     PublicMenuResponse,
     QrOrderCreateRequest,
     QrOrderResponse,
+    ScannedMenuItemDraft,
     ServiceRequestCreate,
     ServiceRequestResponse,
 )
@@ -183,6 +192,12 @@ async def public_place_order_endpoint(
             event="order.created",
             payload={"order_number": order.order_number, "source": "QR"},
         )
+        await ws_manager.broadcast_event(
+            restaurant_id=table.restaurant_id,
+            branch_id=table.branch_id,
+            event="table.updated",
+            payload={"table_id": str(table.id), "status": table.status.value},
+        )
     return order
 
 
@@ -238,4 +253,98 @@ def public_feedback_endpoint(
     enforce_rate_limit(request, scope="public_qr_feedback", limit=15)
     return FeedbackResponse.model_validate(
         submit_customer_feedback(db, qr_token=qr_token, payload=payload)
+    )
+
+
+@menu_router.post(
+    "/scan-photo",
+    response_model=MenuPhotoScanResponse,
+    summary="Analyze an uploaded menu photo with Gemini Vision to extract dishes and prices",
+)
+async def scan_menu_photo_endpoint(
+    restaurant_id: uuid.UUID,
+    file: UploadFile = File(...),
+    current: AuthenticatedUser = Depends(get_current_user),
+) -> MenuPhotoScanResponse:
+    if current.role not in {UserRole.OWNER, UserRole.MANAGER, UserRole.SUPER_ADMIN}:
+        raise AppError(message="Forbidden.", status_code=403, code="FORBIDDEN")
+    assert_restaurant_access(current, restaurant_id)
+
+    raw_bytes = await file.read()
+    drafts = await analyze_menu_photo(
+        image_bytes=raw_bytes,
+        content_type=(file.content_type or "").lower(),
+    )
+    validated = [ScannedMenuItemDraft.model_validate(d) for d in drafts]
+    return MenuPhotoScanResponse(items=validated, detected_count=len(validated))
+
+
+@menu_router.post(
+    "/bulk-import",
+    response_model=MenuBulkImportResponse,
+    status_code=201,
+    summary="Import reviewed dishes from a scanned menu photo atomically",
+)
+def bulk_import_menu_endpoint(
+    restaurant_id: uuid.UUID,
+    payload: MenuBulkImportRequest,
+    request: Request,
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MenuBulkImportResponse:
+    if current.role not in {UserRole.OWNER, UserRole.MANAGER, UserRole.SUPER_ADMIN}:
+        raise AppError(message="Forbidden.", status_code=403, code="FORBIDDEN")
+    assert_restaurant_access(current, restaurant_id)
+
+    existing_cats = {
+        c.name.lower().strip(): c
+        for c in db.scalars(
+            select(MenuCategory).where(MenuCategory.restaurant_id == restaurant_id)
+        ).all()
+    }
+    cats_created = 0
+    items_created = 0
+
+    for entry in payload.items:
+        cat_key = entry.category.lower().strip()
+        cat = existing_cats.get(cat_key)
+        if cat is None:
+            cat = MenuCategory(
+                restaurant_id=restaurant_id,
+                name=entry.category.strip(),
+            )
+            db.add(cat)
+            db.flush()
+            existing_cats[cat_key] = cat
+            cats_created += 1
+
+        db.add(
+            MenuItem(
+                restaurant_id=restaurant_id,
+                category_id=cat.id,
+                name=entry.name.strip(),
+                description=entry.description.strip() if entry.description else None,
+                base_price=entry.price,
+                dietary_type=entry.dietary_type,
+                is_available=True,
+                is_combo=False,
+            )
+        )
+        items_created += 1
+
+    record_audit_log(
+        db,
+        action="menu.bulk_import",
+        resource_type="menu",
+        resource_id=restaurant_id,
+        restaurant_id=restaurant_id,
+        actor_user_id=current.user.id,
+        actor_role=current.role.value,
+        details={"categories_created": cats_created, "items_created": items_created},
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return MenuBulkImportResponse(
+        categories_created=cats_created,
+        items_created=items_created,
     )

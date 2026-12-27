@@ -168,3 +168,25 @@ class FeedbackResponse(BaseModel):
     rating: int
     comment: str | None
     created_at: datetime
+
+
+class ScannedMenuItemDraft(BaseModel):
+    category: str = Field(default="General", min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=160)
+    price: Decimal = Field(gt=0)
+    dietary_type: DietaryType = DietaryType.VEG
+    description: str | None = Field(default=None, max_length=500)
+
+
+class MenuPhotoScanResponse(BaseModel):
+    items: list[ScannedMenuItemDraft]
+    detected_count: int
+
+
+class MenuBulkImportRequest(BaseModel):
+    items: list[ScannedMenuItemDraft] = Field(min_length=1, max_length=200)
+
+
+class MenuBulkImportResponse(BaseModel):
+    categories_created: int
+    items_created: int

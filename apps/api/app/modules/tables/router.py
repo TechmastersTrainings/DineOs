@@ -2,13 +2,16 @@ import uuid
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.permissions import AuthenticatedUser, assert_branch_access, get_current_user
 from app.core.rate_limit import enforce_rate_limit
+from app.core.ws_manager import ws_manager
 from app.models.enums import TableStatus
+from app.models.tables import DiningTable
 from app.models.tenant import Branch, Restaurant
 from app.modules.tables.pdf_qr import generate_table_qr_pdf
 from app.modules.tables.schemas import (
@@ -458,16 +461,25 @@ def start_public_qr_session_endpoint(
     response_model=PublicQrSessionResponse,
     summary="Save customer name and WhatsApp number for receipt delivery",
 )
-def save_public_qr_guest_info_endpoint(
+async def save_public_qr_guest_info_endpoint(
     qr_token: str,
     payload: PublicQrGuestInfoRequest,
     request: Request,
     db: Session = Depends(get_db),
 ) -> PublicQrSessionResponse:
     enforce_rate_limit(request, scope="public_qr_guest_info", limit=30)
-    return save_public_qr_guest_info(
+    result = save_public_qr_guest_info(
         db,
         qr_token=qr_token,
         customer_name=payload.customer_name,
         customer_phone=payload.customer_phone,
     )
+    table = db.scalar(select(DiningTable).where(DiningTable.qr_token == qr_token))
+    if table is not None:
+        await ws_manager.broadcast_event(
+            restaurant_id=table.restaurant_id,
+            branch_id=table.branch_id,
+            event="table.updated",
+            payload={"table_id": str(table.id), "status": table.status.value},
+        )
+    return result

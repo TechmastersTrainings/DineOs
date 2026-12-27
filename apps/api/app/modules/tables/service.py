@@ -889,6 +889,8 @@ def save_public_qr_guest_info(
 
     session.customer_name = customer_name.strip()
     session.customer_phone = "".join(ch for ch in customer_phone if ch.isdigit() or ch == "+")
+    if table.status not in {TableStatus.BILL_REQUESTED, TableStatus.PAYMENT_PENDING}:
+        table.status = TableStatus.OCCUPIED
     db.commit()
     db.refresh(session)
     return PublicQrSessionResponse(
