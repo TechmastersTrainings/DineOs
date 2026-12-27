@@ -71,10 +71,6 @@ async def analyze_menu_photo(*, image_bytes: bytes, content_type: str) -> list[d
         )
 
     b64_data = base64.b64encode(image_bytes).decode("ascii")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.gemini_model}:generateContent"
-    )
     payload = {
         "contents": [
             {
@@ -87,13 +83,29 @@ async def analyze_menu_photo(*, image_bytes: bytes, content_type: str) -> list[d
         "generationConfig": {"temperature": 0.1},
     }
 
+    candidates = list(
+        dict.fromkeys([settings.gemini_model, "gemini-flash-latest", "gemini-3.8-flash"])
+    )
+    response: httpx.Response | None = None
+    last_err = ""
     try:
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            response = await client.post(
-                url,
-                params={"key": settings.gemini_api_key},
-                json=payload,
-            )
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            for model in candidates:
+                url = (
+                    f"https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{model}:generateContent"
+                )
+                resp = await client.post(
+                    url,
+                    params={"key": settings.gemini_api_key},
+                    json=payload,
+                )
+                if resp.status_code == 200:
+                    response = resp
+                    break
+                last_err = f"{model}: HTTP {resp.status_code}"
+                if resp.status_code in {401, 403}:
+                    break
     except httpx.HTTPError as exc:
         raise AppError(
             message="Unable to reach Gemini Vision API right now. Please try again.",
@@ -101,9 +113,12 @@ async def analyze_menu_photo(*, image_bytes: bytes, content_type: str) -> list[d
             code="VISION_API_UNREACHABLE",
         ) from exc
 
-    if response.status_code != 200:
+    if response is None:
         raise AppError(
-            message="Vision API rejected the request. Check GEMINI_API_KEY and image clarity.",
+            message=(
+                f"Vision API rejected the request ({last_err}). "
+                "Check GEMINI_API_KEY and retry."
+            ),
             status_code=502,
             code="VISION_API_ERROR",
         )
