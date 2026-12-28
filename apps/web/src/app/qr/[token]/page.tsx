@@ -50,7 +50,8 @@ export default function PublicQrOrderingPage() {
   const [activeSessionToken, setActiveSessionToken] = useState<string | null>(null);
   const [savingGuest, setSavingGuest] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
-  const [dietFilter, setDietFilter] = useState<"ALL" | "VEG" | "NON_VEG" | "JAIN">("ALL");
+  const [activeCategoryDiet, setActiveCategoryDiet] = useState<"VEG" | "NON_VEG" | null>(null);
+  const [dietFilter, setDietFilter] = useState<"ALL" | "VEG" | "NON_VEG">("ALL");
   const [dishSearch, setDishSearch] = useState("");
   const [aiQuery, setAiQuery] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
@@ -357,23 +358,25 @@ export default function PublicQrOrderingPage() {
     <div className="relative min-h-screen bg-[#FAF9F6] text-brand-navy">
       <FloatingHotelDoodles />
 
-      <header className="sticky top-0 z-20 border-t-[3px] border-t-brand-blue border-b border-brand-border bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold tracking-tight text-brand-navy">
+      <header className="sticky top-0 z-20 border-b border-orange-200/60 bg-white/65 backdrop-blur-md">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h1 className="truncate text-base font-bold capitalize tracking-tight text-brand-navy">
               {menu?.restaurant_name ?? DINEOS_BRAND.name}
             </h1>
             {menu ? (
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-brand-muted">
-                <span>{menu.branch_name}</span>
-                <span className="inline-flex items-center border border-orange-200 bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-brand-blue">
-                  Table {menu.table_number}
-                </span>
-              </div>
+              <span className="shrink-0 border border-orange-200/80 bg-orange-50/80 px-2 py-0.5 text-[11px] font-semibold text-brand-blue">
+                Table {menu.table_number}
+              </span>
             ) : null}
           </div>
           <BrandLogo compact />
         </div>
+        {menu ? (
+          <div className="mx-auto max-w-3xl border-t border-brand-border/50 px-4 py-1 text-[11px] font-medium text-brand-muted">
+            {menu.branch_name}
+          </div>
+        ) : null}
       </header>
 
       <main className="relative z-10 mx-auto max-w-3xl space-y-5 px-4 py-6 pb-24">
@@ -396,11 +399,11 @@ export default function PublicQrOrderingPage() {
         ) : null}
 
         {loading ? (
-          <div className="border border-brand-border bg-white/95 p-8 text-center text-sm text-brand-muted">
+          <div className="border border-brand-border/70 bg-white/70 p-8 text-center text-sm text-brand-muted backdrop-blur-sm">
             Loading digital menu...
           </div>
         ) : menu && !guestSaved ? (
-          <section className="border border-brand-border border-t-[3px] border-t-brand-blue bg-white/95 p-6 shadow-sm sm:p-8">
+          <section className="border border-brand-border/80 border-t-[3px] border-t-brand-blue bg-white/75 p-6 backdrop-blur-sm sm:p-8">
             <form onSubmit={(e) => void handleSaveGuestInfo(e)} className="space-y-5">
               <div>
                 <div className="inline-flex items-center gap-1.5 border border-orange-200 bg-orange-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-brand-blue">
@@ -453,7 +456,7 @@ export default function PublicQrOrderingPage() {
           </section>
         ) : menu ? (
           <>
-            <section className="border border-brand-border bg-white/95 p-4 shadow-sm">
+            <section className="border border-brand-border/70 bg-white/70 p-4 backdrop-blur-sm">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <div>
                   <p className="font-bold text-brand-navy">Hi, {guestName}</p>
@@ -484,7 +487,7 @@ export default function PublicQrOrderingPage() {
               <button
                 type="button"
                 onClick={() => void handleServiceRequest("WAITER")}
-                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border bg-white/95 px-2 py-3 text-xs font-semibold text-brand-navy shadow-sm transition-colors hover:border-brand-blue hover:bg-orange-50/40"
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/70 bg-white/70 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-sm transition-colors hover:border-brand-blue hover:bg-white/90"
               >
                 <Bell className="h-4 w-4 text-brand-blue" aria-hidden="true" />
                 <span>Call Waiter</span>
@@ -492,7 +495,7 @@ export default function PublicQrOrderingPage() {
               <button
                 type="button"
                 onClick={() => void handleServiceRequest("WATER")}
-                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border bg-white/95 px-2 py-3 text-xs font-semibold text-brand-navy shadow-sm transition-colors hover:border-brand-blue hover:bg-orange-50/40"
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/70 bg-white/70 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-sm transition-colors hover:border-brand-blue hover:bg-white/90"
               >
                 <Droplets className="h-4 w-4 text-sky-600" aria-hidden="true" />
                 <span>Water</span>
@@ -500,7 +503,7 @@ export default function PublicQrOrderingPage() {
               <button
                 type="button"
                 onClick={() => void handleServiceRequest("BILL")}
-                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border bg-white/95 px-2 py-3 text-xs font-semibold text-brand-navy shadow-sm transition-colors hover:border-brand-blue hover:bg-orange-50/40"
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/70 bg-white/70 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-sm transition-colors hover:border-brand-blue hover:bg-white/90"
               >
                 <Receipt className="h-4 w-4 text-emerald-600" aria-hidden="true" />
                 <span>Ask for Bill</span>
@@ -508,13 +511,13 @@ export default function PublicQrOrderingPage() {
             </div>
 
             {/* AI Menu Helper */}
-            <section className="border border-orange-200 bg-white/95 p-4 shadow-sm">
+            <section className="border border-orange-200/80 bg-white/70 p-4 backdrop-blur-sm">
               <div className="flex items-center gap-2 text-sm font-bold text-brand-navy">
                 <Sparkles className="h-4 w-4 text-brand-blue" aria-hidden="true" />
                 Not sure what to eat? Ask AI Helper
               </div>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {["Veg under ₹300", "Popular main course", "Jain option"].map((chip) => (
+                {["Veg under ₹300", "Popular main course", "Best non-veg starter"].map((chip) => (
                   <button
                     key={chip}
                     type="button"
@@ -579,15 +582,22 @@ export default function PublicQrOrderingPage() {
 
             {/* Dietary Filter Chips */}
             <div className="flex flex-wrap gap-2">
-              {(["ALL", "VEG", "NON_VEG", "JAIN"] as const).map((d) => (
+              {(["ALL", "VEG", "NON_VEG"] as const).map((d) => (
                 <button
                   key={d}
                   type="button"
-                  onClick={() => setDietFilter(d)}
+                  onClick={() => {
+                    setDietFilter(d);
+                    if (d === "ALL") {
+                      setActiveCategoryDiet(null);
+                    } else if (activeCategoryId !== null) {
+                      setActiveCategoryDiet(d);
+                    }
+                  }}
                   className={`border px-3 py-1.5 text-xs font-semibold transition-colors ${
                     dietFilter === d
                       ? "border-brand-blue bg-brand-blue text-white"
-                      : "border-brand-border bg-white text-brand-navy hover:bg-brand-surface"
+                      : "border-brand-border bg-white/75 text-brand-navy backdrop-blur-sm hover:bg-white"
                   }`}
                 >
                   {d === "ALL" ? "All Dishes" : d.replace("_", " ")}
@@ -612,7 +622,7 @@ export default function PublicQrOrderingPage() {
 
             {/* Colorful Sharp Square Category Cards OR Search Results OR Selected Category Items */}
             {dishSearch.trim().length > 0 ? (
-              <section className="border border-brand-border bg-white p-4 sm:p-5">
+              <section className="border border-brand-border/70 bg-white/70 p-4 backdrop-blur-sm sm:p-5">
                 <div className="flex items-center justify-between gap-2 border-b border-brand-border pb-3">
                   <h2 className="text-base font-semibold text-brand-navy">Search Results</h2>
                   <button
@@ -722,8 +732,11 @@ export default function PublicQrOrderingPage() {
                       <button
                         key={cat.id}
                         type="button"
-                        onClick={() => setActiveCategoryId(cat.id)}
-                        className={`flex aspect-square flex-col items-center justify-center border p-4 text-center transition-opacity hover:opacity-90 ${palette}`}
+                        onClick={() => {
+                          setActiveCategoryId(cat.id);
+                          setActiveCategoryDiet(dietFilter === "ALL" ? null : dietFilter);
+                        }}
+                        className={`flex aspect-square flex-col items-center justify-center border p-4 text-center backdrop-blur-sm transition-opacity hover:opacity-90 ${palette}`}
                       >
                         <UtensilsCrossed className="h-6 w-6 opacity-80" aria-hidden="true" />
                         <span className="mt-2.5 text-sm font-semibold">{cat.name}</span>
@@ -737,23 +750,95 @@ export default function PublicQrOrderingPage() {
               menu.categories
                 .filter((cat) => cat.id === activeCategoryId)
                 .map((cat) => {
-                  const catItems = menu.items.filter(
-                    (i) =>
-                      i.category_id === cat.id &&
-                      (dietFilter === "ALL" || i.dietary_type === dietFilter),
-                  );
+                  const categoryAll = menu.items.filter((i) => i.category_id === cat.id);
+                  const vegCount = categoryAll.filter((i) => i.dietary_type === "VEG").length;
+                  const nonVegCount = categoryAll.filter((i) => i.dietary_type === "NON_VEG").length;
+
+                  // First show 2 square cards: Veg and Non-Veg
+                  if (activeCategoryDiet === null) {
+                    return (
+                      <section
+                        key={cat.id}
+                        className="border border-brand-border/70 bg-white/70 p-4 backdrop-blur-sm sm:p-5"
+                      >
+                        <div className="flex items-center justify-between gap-2 border-b border-brand-border pb-3">
+                          <h2 className="text-base font-semibold text-brand-navy">{cat.name}</h2>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveCategoryId(null);
+                              setActiveCategoryDiet(null);
+                            }}
+                            className="inline-flex items-center gap-1 border border-brand-border bg-white/80 px-2.5 py-1 text-xs font-semibold text-brand-navy"
+                          >
+                            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            All Categories
+                          </button>
+                        </div>
+                        <div className="mt-4 grid grid-cols-2 gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setActiveCategoryDiet("VEG")}
+                            className="flex aspect-square flex-col items-center justify-center border border-emerald-300 bg-emerald-50/80 p-4 text-center text-emerald-900 backdrop-blur-sm transition-colors hover:border-emerald-500 hover:bg-emerald-50"
+                          >
+                            <span className="inline-flex h-5 w-5 items-center justify-center border-2 border-emerald-600">
+                              <span className="h-2.5 w-2.5 bg-emerald-600" />
+                            </span>
+                            <span className="mt-3 text-base font-bold">Veg</span>
+                            <span className="mt-1 text-xs opacity-80">{vegCount} dish(es)</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveCategoryDiet("NON_VEG")}
+                            className="flex aspect-square flex-col items-center justify-center border border-rose-300 bg-rose-50/80 p-4 text-center text-rose-900 backdrop-blur-sm transition-colors hover:border-rose-500 hover:bg-rose-50"
+                          >
+                            <span className="inline-flex h-5 w-5 items-center justify-center border-2 border-rose-600">
+                              <span className="h-2.5 w-2.5 bg-rose-600" />
+                            </span>
+                            <span className="mt-3 text-base font-bold">Non-Veg</span>
+                            <span className="mt-1 text-xs opacity-80">{nonVegCount} dish(es)</span>
+                          </button>
+                        </div>
+                      </section>
+                    );
+                  }
+
+                  const catItems = categoryAll.filter((i) => i.dietary_type === activeCategoryDiet);
                   return (
-                    <section key={cat.id} className="border border-brand-border bg-white p-4 sm:p-5">
-                      <div className="flex items-center justify-between gap-2 border-b border-brand-border pb-3">
-                        <h2 className="text-base font-semibold text-brand-navy">{cat.name}</h2>
-                        <button
-                          type="button"
-                          onClick={() => setActiveCategoryId(null)}
-                          className="inline-flex items-center gap-1 border border-brand-border bg-brand-surface px-2.5 py-1 text-xs font-semibold text-brand-navy"
-                        >
-                          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                          All Categories
-                        </button>
+                    <section key={cat.id} className="border border-brand-border/70 bg-white/70 p-4 backdrop-blur-sm sm:p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-base font-semibold text-brand-navy">{cat.name}</h2>
+                          <span
+                            className={`border px-2 py-0.5 text-[11px] font-semibold ${
+                              activeCategoryDiet === "VEG"
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                : "border-rose-300 bg-rose-50 text-rose-800"
+                            }`}
+                          >
+                            {activeCategoryDiet === "VEG" ? "Veg" : "Non-Veg"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setActiveCategoryDiet(null)}
+                            className="inline-flex items-center gap-1 border border-brand-border bg-white/80 px-2.5 py-1 text-xs font-semibold text-brand-navy"
+                          >
+                            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            Veg / Non-Veg
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveCategoryId(null);
+                              setActiveCategoryDiet(null);
+                            }}
+                            className="border border-brand-border bg-white/80 px-2.5 py-1 text-xs font-semibold text-brand-navy"
+                          >
+                            Categories
+                          </button>
+                        </div>
                       </div>
                       {catItems.length === 0 ? (
                         <p className="py-6 text-center text-xs text-brand-muted">
@@ -829,7 +914,7 @@ export default function PublicQrOrderingPage() {
             )}
 
             {cartLines.length > 0 ? (
-              <section id="qr-cart" className="rounded-lg border border-brand-blue bg-white p-5">
+              <section id="qr-cart" className="border border-brand-blue/80 bg-white/80 p-5 backdrop-blur-sm">
                 <div className="flex items-center gap-2 text-brand-navy">
                   <ShoppingBag className="h-4 w-4 text-brand-blue" />
                   <h2 className="text-base font-semibold">Your Order Cart</h2>
@@ -864,7 +949,7 @@ export default function PublicQrOrderingPage() {
             ) : null}
 
             {orders.filter((o) => myOrderNumbers.includes(o.order_number)).length > 0 ? (
-              <section className="rounded-lg border border-brand-border bg-white p-5">
+              <section className="border border-brand-border/70 bg-white/70 p-5 backdrop-blur-sm">
                 <h2 className="text-base font-semibold text-brand-navy">Your Table Orders</h2>
                 <div className="mt-3 space-y-3">
                   {orders
@@ -961,7 +1046,7 @@ export default function PublicQrOrderingPage() {
               </section>
             ) : null}
 
-            <section className="rounded-lg border border-brand-border bg-white p-5">
+            <section className="border border-brand-border/70 bg-white/70 p-5 backdrop-blur-sm">
               <h2 className="text-base font-semibold text-brand-navy">Share Feedback</h2>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <select

@@ -42,7 +42,7 @@ export function FloatingHotelDoodles() {
             animationDelay: delay,
             animationDuration: duration,
           }}
-          className={`qr-doodle-float absolute text-[#E5D3C5]/55 ${className}`}
+          className={`qr-doodle-float absolute text-[#D8BFA9]/70 ${className}`}
         >
           <Icon className="h-full w-full" strokeWidth={1.25} />
         </div>
