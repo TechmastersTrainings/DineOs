@@ -330,11 +330,21 @@ def get_public_menu(db: Session, *, qr_token: str) -> PublicMenuResponse:
         if waiter is not None:
             waiter_name = waiter.full_name
 
+    active_session = db.scalar(
+        select(TableSession)
+        .where(
+            TableSession.table_id == table.id,
+            TableSession.status == "ACTIVE",
+        )
+        .order_by(TableSession.opened_at.desc())
+    )
+
     return PublicMenuResponse(
         restaurant_name=restaurant.name,
         branch_name=branch.name,
         table_number=table.table_number,
         assigned_waiter_name=waiter_name,
+        active_session_token=active_session.session_token if active_session else None,
         currency_code=branch.currency_override or restaurant.currency_code,
         accepts_qr_ordering=restaurant.accepts_qr_ordering,
         categories=categories,

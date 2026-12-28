@@ -235,6 +235,70 @@ def update_kds_item_status(
     return _to_kds_order(order, now=now)
 
 
+def mark_all_kds_items_ready(
+    db: Session,
+    *,
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    order_id: uuid.UUID,
+    actor: AuthenticatedUser,
+    ip_address: str | None,
+) -> KdsOrderResponse:
+    """Atomically mark every item on an order READY and transition the order to READY."""
+    _ensure_kds_role(actor)
+    assert_branch_access(actor, restaurant_id=restaurant_id, branch_id=branch_id)
+    now = datetime.now(UTC)
+
+    order = db.scalar(
+        select(CustomerOrder)
+        .where(
+            CustomerOrder.id == order_id,
+            CustomerOrder.restaurant_id == restaurant_id,
+            CustomerOrder.branch_id == branch_id,
+        )
+        .options(selectinload(CustomerOrder.items))
+    )
+    if order is None:
+        raise AppError(message="Order not found.", status_code=404, code="ORDER_NOT_FOUND")
+    if order.status not in ACTIVE_KDS_STATUSES:
+        raise AppError(
+            message=f"Order cannot be marked ready from status {order.status.value}.",
+            status_code=409,
+            code="INVALID_ORDER_TRANSITION",
+        )
+
+    if order.prep_started_at is None:
+        order.prep_started_at = now
+    for item in order.items:
+        item.prep_status = "READY"
+
+    old_status = order.status
+    order.status = OrderStatus.READY
+    order.ready_at = now
+    db.add(
+        OrderStatusHistory(
+            order_id=order.id,
+            from_status=old_status.value,
+            to_status=OrderStatus.READY.value,
+            changed_by_user_id=actor.user.id,
+            reason="All items marked ready in Kitchen Display System",
+        )
+    )
+    record_audit_log(
+        db,
+        action="kds.order_marked_ready",
+        resource_type="order",
+        resource_id=order.id,
+        restaurant_id=restaurant_id,
+        actor_user_id=actor.user.id,
+        actor_role=actor.role.value,
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(order)
+    return _to_kds_order(order, now=now)
+
+
 def get_kds_performance(
     db: Session,
     *,

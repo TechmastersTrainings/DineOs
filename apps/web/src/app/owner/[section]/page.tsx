@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
-import { notFound, useParams } from "next/navigation";
+import { notFound, useParams, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PortalGuard } from "@/components/auth/portal-guard";
 import { PortalShell } from "@/components/auth/portal-shell";
@@ -10,10 +11,22 @@ import { getOwnerSection } from "@/components/restaurant/owner-sections";
 
 export default function OwnerSectionPage() {
   const params = useParams<{ section: string }>();
-  const section = getOwnerSection(params?.section ?? "");
+  const router = useRouter();
+  const slug = params?.section ?? "";
+  const section = getOwnerSection(slug);
+
+  useEffect(() => {
+    if (slug === "kds") {
+      router.replace("/kitchen");
+    }
+  }, [slug, router]);
 
   if (!section) {
     notFound();
+  }
+
+  if (slug === "kds") {
+    return null;
   }
 
   return (

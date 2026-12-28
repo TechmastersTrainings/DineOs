@@ -32,97 +32,114 @@ export type OwnerTab =
   | "assistant"
   | "security";
 
+export type OwnerGroup = "daily" | "manage" | "more";
+
 export interface OwnerSectionMeta {
   slug: OwnerTab;
   label: string;
   description: string;
   icon: LucideIcon;
+  group: OwnerGroup;
 }
 
 export const OWNER_SECTIONS: OwnerSectionMeta[] = [
   {
-    slug: "settings",
-    label: "Restaurant Settings",
-    description: "Profile, GST, taxes, currency, and ordering rules.",
-    icon: Settings,
-  },
-  {
-    slug: "branches",
-    label: "Branches & Floors",
-    description: "Manage locations, floors, business hours, and holidays.",
-    icon: Building2,
+    slug: "orders",
+    label: "Live Orders",
+    description: "Track and manage active orders in real time.",
+    icon: ClipboardList,
+    group: "daily",
   },
   {
     slug: "tables",
     label: "Tables & QR",
-    description: "Tables, seating capacity, secure QR codes, and PDF prints.",
+    description: "Tables, waiter assignment, and printable QR codes.",
     icon: QrCode,
+    group: "daily",
   },
   {
     slug: "menu",
     label: "Digital Menu",
-    description: "Categories, items, variants, add-ons, and availability.",
+    description: "Categories, dishes, photo scan, and availability.",
     icon: BookOpen,
-  },
-  {
-    slug: "orders",
-    label: "Live Orders",
-    description: "Track, update, assign, and manage active orders in real time.",
-    icon: ClipboardList,
-  },
-  {
-    slug: "kds",
-    label: "Kitchen (KDS)",
-    description: "Incoming kitchen queue, prep timers, and delay alerts.",
-    icon: ChefHat,
+    group: "daily",
   },
   {
     slug: "billing",
     label: "POS & Billing",
-    description: "Invoices, split payments, refunds, and daily cash closing.",
+    description: "Bills, payments, refunds, and daily cash closing.",
     icon: Receipt,
-  },
-  {
-    slug: "inventory",
-    label: "Inventory",
-    description: "Ingredients, recipes, stock movements, and low-stock alerts.",
-    icon: Package,
-  },
-  {
-    slug: "suppliers",
-    label: "Suppliers & Team",
-    description: "Vendors, purchase orders, reorder hints, and attendance.",
-    icon: Truck,
+    group: "daily",
   },
   {
     slug: "finance",
     label: "Finance & Reports",
-    description: "Expenses, revenue, estimated profit, and CSV exports.",
+    description: "Sales analytics, expenses, and CSV exports.",
     icon: BarChart3,
+    group: "manage",
+  },
+  {
+    slug: "inventory",
+    label: "Inventory",
+    description: "Ingredients, recipes, and low-stock alerts.",
+    icon: Package,
+    group: "manage",
+  },
+  {
+    slug: "security",
+    label: "Staff & Access",
+    description: "Create Waiter/Manager logins and view sessions.",
+    icon: ShieldCheck,
+    group: "manage",
+  },
+  {
+    slug: "settings",
+    label: "Settings",
+    description: "Restaurant profile, GST, UPI ID, and ordering rules.",
+    icon: Settings,
+    group: "manage",
+  },
+  {
+    slug: "branches",
+    label: "Branches & Floors",
+    description: "Locations, floors, hours, and holidays.",
+    icon: Building2,
+    group: "more",
+  },
+  {
+    slug: "suppliers",
+    label: "Suppliers & Team",
+    description: "Vendors, purchase orders, and attendance.",
+    icon: Truck,
+    group: "more",
   },
   {
     slug: "crm",
-    label: "CRM & Reservations",
-    description: "Customers, loyalty points, complaints, and bookings.",
+    label: "CRM & Bookings",
+    description: "Customers, loyalty, and table reservations.",
     icon: Users,
+    group: "more",
   },
   {
     slug: "automations",
-    label: "Automations & Alerts",
-    description: "Workflow rules, approvals, and notification inbox.",
+    label: "Alerts & EOD",
+    description: "SLA alerts, Auto-86 sync, and EOD WhatsApp summary.",
     icon: BellRing,
+    group: "more",
   },
   {
     slug: "assistant",
     label: "AI Assistant",
-    description: "Ask read-only questions against your live business data.",
+    description: "Ask questions against your live business data.",
     icon: MessageSquare,
+    group: "more",
   },
   {
-    slug: "security",
-    label: "Access & Security",
-    description: "Staff accounts, active sessions, and login history.",
-    icon: ShieldCheck,
+    slug: "kds",
+    label: "Kitchen (KDS)",
+    description: "Moved to standalone /kitchen screen.",
+    icon: ChefHat,
+    group: "more",
   },
 ];
 

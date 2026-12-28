@@ -310,6 +310,7 @@ export interface PublicMenuRecord {
   branch_name: string;
   table_number: string;
   assigned_waiter_name?: string | null;
+  active_session_token?: string | null;
   currency_code: string;
   accepts_qr_ordering: boolean;
   categories: MenuCategoryRecord[];

@@ -46,6 +46,7 @@ export default function PublicQrOrderingPage() {
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [guestSaved, setGuestSaved] = useState(false);
+  const [activeSessionToken, setActiveSessionToken] = useState<string | null>(null);
   const [savingGuest, setSavingGuest] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [dietFilter, setDietFilter] = useState<"ALL" | "VEG" | "NON_VEG" | "JAIN">("ALL");
@@ -77,6 +78,40 @@ export default function PublicQrOrderingPage() {
       ]);
       setMenu(menuData);
       setOrders(orderRows);
+
+      const liveSessionToken = menuData.active_session_token ?? null;
+      setActiveSessionToken(liveSessionToken);
+
+      try {
+        const storageKey = `dineos_qr_session_${token}`;
+        const raw = window.localStorage.getItem(storageKey);
+        const saved = raw
+          ? (JSON.parse(raw) as {
+              session_token?: string;
+              name?: string;
+              phone?: string;
+              order_numbers?: string[];
+            })
+          : null;
+
+        if (liveSessionToken && saved && saved.session_token === liveSessionToken) {
+          if (saved.name && saved.phone) {
+            setGuestName(saved.name);
+            setGuestPhone(saved.phone);
+            setGuestSaved(true);
+          }
+          if (Array.isArray(saved.order_numbers)) {
+            setMyOrderNumbers(saved.order_numbers);
+          }
+        } else {
+          // Table session ended or changed — wipe stale customer data immediately
+          window.localStorage.removeItem(storageKey);
+          setGuestSaved(false);
+          setMyOrderNumbers([]);
+        }
+      } catch {
+        // ignore storage errors
+      }
     } catch (err) {
       setNotice({
         type: "error",
@@ -110,17 +145,6 @@ export default function PublicQrOrderingPage() {
     return () => clearInterval(timer);
   }, [token, myOrderNumbers, orders]);
 
-  // Clear saved guest details whenever there is no active session on the table
-  useEffect(() => {
-    if (!loading && menu && orders.length === 0 && !guestSaved) {
-      try {
-        window.sessionStorage.removeItem(`dineos_guest_${token}`);
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, [loading, menu, orders.length, guestSaved, token]);
-
   const handleAskAi = async (customQuery?: string) => {
     const text = (customQuery ?? aiQuery).trim();
     if (!token || text.length < 2) return;
@@ -153,18 +177,27 @@ export default function PublicQrOrderingPage() {
     setSavingGuest(true);
     setNotice(null);
     try {
-      await apiRequest(`/qr/${encodeURIComponent(token)}/guest-info`, {
-        method: "POST",
-        body: JSON.stringify({
-          customer_name: guestName.trim(),
-          customer_phone: guestPhone.trim(),
-        }),
-      });
+      const res = await apiRequest<{ session_token: string }>(
+        `/qr/${encodeURIComponent(token)}/guest-info`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            customer_name: guestName.trim(),
+            customer_phone: guestPhone.trim(),
+          }),
+        },
+      );
+      setActiveSessionToken(res.session_token);
       setGuestSaved(true);
       try {
-        window.sessionStorage.setItem(
-          `dineos_guest_${token}`,
-          JSON.stringify({ name: guestName.trim(), phone: guestPhone.trim() }),
+        window.localStorage.setItem(
+          `dineos_qr_session_${token}`,
+          JSON.stringify({
+            session_token: res.session_token,
+            name: guestName.trim(),
+            phone: guestPhone.trim(),
+            order_numbers: myOrderNumbers,
+          }),
         );
       } catch {
         // ignore storage errors
@@ -242,9 +275,25 @@ export default function PublicQrOrderingPage() {
       );
       setCart({});
       setSpecialNote("");
-      setMyOrderNumbers((prev) =>
-        prev.includes(placed.order_number) ? prev : [placed.order_number, ...prev],
-      );
+      setMyOrderNumbers((prev) => {
+        const next = prev.includes(placed.order_number) ? prev : [placed.order_number, ...prev];
+        try {
+          if (activeSessionToken) {
+            window.localStorage.setItem(
+              `dineos_qr_session_${token}`,
+              JSON.stringify({
+                session_token: activeSessionToken,
+                name: guestName.trim(),
+                phone: guestPhone.trim(),
+                order_numbers: next,
+              }),
+            );
+          }
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
       setNotice({
         type: "success",
         text: `Order ${placed.order_number} sent to your waiter for review! Total: ${menu?.currency_code ?? "INR"} ${placed.total_amount}`,

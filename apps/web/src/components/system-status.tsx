@@ -8,6 +8,7 @@ import {
   type HealthStatusResponse,
   type ReadinessResponse,
 } from "@/lib/api-client";
+import { publicEnv } from "@/lib/env";
 
 interface ServiceCheckState {
   loading: boolean;
@@ -44,7 +45,7 @@ export function SystemStatus() {
       let redisState: ServiceCheckState["redis"] = "unreachable";
 
       try {
-        const readyUrl = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1"}/health/ready`;
+        const readyUrl = `${publicEnv.NEXT_PUBLIC_API_URL}/health/ready`;
         const readyRes = await fetch(readyUrl, { credentials: "include", cache: "no-store" });
         const readiness = (await readyRes.json()) as ReadinessResponse;
         dbState = readiness.checks?.database === "connected" ? "connected" : "unreachable";

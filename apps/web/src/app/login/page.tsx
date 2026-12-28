@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Lock, ShieldAlert } from "lucide-react";
+import { ChefHat, Lock, ShieldAlert } from "lucide-react";
 import { DINEOS_BRAND, USER_ROLES, type UserRole } from "@dineos/shared";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/ui/brand-logo";
@@ -20,6 +20,7 @@ export default function LoginPage() {
   const { login } = useAuth();
   const router = useRouter();
   const [selectedPortal, setSelectedPortal] = useState<UserRole>("OWNER");
+  const [kitchenMode, setKitchenMode] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +32,10 @@ export default function LoginPage() {
     setError(null);
     try {
       const user = await login(email, password);
+      if (kitchenMode && ["OWNER", "MANAGER", "SUPER_ADMIN"].includes(user.role)) {
+        router.replace("/kitchen");
+        return;
+      }
       router.replace(ROLE_HOME_ROUTE[user.role]);
     } catch (err) {
       setError(
@@ -79,12 +84,15 @@ export default function LoginPage() {
             className="mt-5 grid grid-cols-2 gap-2"
           >
             {USER_ROLES.map((role) => {
-              const active = selectedPortal === role;
+              const active = !kitchenMode && selectedPortal === role;
               return (
                 <button
                   key={role}
                   type="button"
-                  onClick={() => setSelectedPortal(role)}
+                  onClick={() => {
+                    setKitchenMode(false);
+                    setSelectedPortal(role);
+                  }}
                   className={`h-10 rounded-md border px-3 text-xs font-semibold transition-colors ${
                     active
                       ? "border-brand-blue bg-brand-blue text-white"
@@ -95,8 +103,24 @@ export default function LoginPage() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setKitchenMode(true)}
+              className={`col-span-2 flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold transition-colors ${
+                kitchenMode
+                  ? "border-brand-blue bg-brand-blue text-white"
+                  : "border-brand-border bg-brand-surface text-brand-navy hover:border-brand-blue"
+              }`}
+            >
+              <ChefHat className="h-4 w-4" aria-hidden="true" />
+              KITCHEN DISPLAY (KDS)
+            </button>
           </div>
-          <p className="mt-2 text-xs text-brand-muted">{PORTAL_DESCRIPTIONS[selectedPortal]}</p>
+          <p className="mt-2 text-xs text-brand-muted">
+            {kitchenMode
+              ? "Separate fullscreen Kitchen Display screen for orders and prep timers (Manager or Owner login)."
+              : PORTAL_DESCRIPTIONS[selectedPortal]}
+          </p>
 
           {error ? (
             <div

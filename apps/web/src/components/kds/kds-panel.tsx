@@ -200,20 +200,13 @@ export function KdsPanel() {
 
   const handleMarkAllReady = async (order: KdsOrderRecord) => {
     if (!accessToken || !restaurantId || !branchId) return;
-    const pendingItems = order.items.filter((i) => i.prep_status !== "READY");
-    if (pendingItems.length === 0) return;
+    if (!order.items.some((i) => i.prep_status !== "READY")) return;
     setNotice(null);
     try {
-      for (const item of pendingItems) {
-        await apiRequest(
-          `/restaurants/${restaurantId}/branches/${branchId}/kds/orders/${order.id}/items/${item.id}/status`,
-          {
-            method: "POST",
-            accessToken,
-            body: JSON.stringify({ prep_status: "READY" }),
-          },
-        );
-      }
+      await apiRequest(
+        `/restaurants/${restaurantId}/branches/${branchId}/kds/orders/${order.id}/mark-all-ready`,
+        { method: "POST", accessToken },
+      );
       setNotice({ type: "success", text: `${order.order_number} marked READY.` });
       await loadKds();
     } catch (err) {

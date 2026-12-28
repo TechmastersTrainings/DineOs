@@ -3,6 +3,7 @@ import io
 import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -225,9 +226,17 @@ def build_eod_summary(
     assert_restaurant_access(actor, restaurant_id)
 
     now = datetime.now(UTC)
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     restaurant = db.get(Restaurant, restaurant_id)
     restaurant_name = restaurant.name if restaurant else "DineOS Restaurant"
+    tz_name = (restaurant.timezone if restaurant and restaurant.timezone else None) or (
+        "Asia/Kolkata"
+    )
+    try:
+        local_tz = ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        local_tz = ZoneInfo("Asia/Kolkata")
+    local_now = now.astimezone(local_tz)
+    day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
 
     orders_q = (
         select(CustomerOrder)
@@ -315,7 +324,7 @@ def build_eod_summary(
         )[:5]
     ]
 
-    date_str = now.date().isoformat()
+    date_str = local_now.date().isoformat()
     lines = [
         f"*{restaurant_name} — EOD Summary ({date_str})*",
         f"Orders: {len(orders)} (Completed: {completed_orders}, Cancelled: {cancelled_orders})",

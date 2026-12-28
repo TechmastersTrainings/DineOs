@@ -17,6 +17,7 @@ from app.modules.kds.service import (
     check_and_escalate_sla,
     get_kds_performance,
     get_kds_queue,
+    mark_all_kds_items_ready,
     update_kds_item_status,
 )
 
@@ -103,6 +104,36 @@ async def kds_item_status_endpoint(
         item_id=item_id,
         prep_status=payload.prep_status,
         station=payload.station,
+        actor=current,
+        ip_address=_client_ip(request),
+    )
+    await ws_manager.broadcast_event(
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+        event="order.status_changed",
+        payload={"order_id": str(result.id), "status": result.status.value},
+    )
+    return result
+
+
+@kds_router.post(
+    "/orders/{order_id}/mark-all-ready",
+    response_model=KdsOrderResponse,
+    summary="Atomically mark all items on a kitchen order READY",
+)
+async def kds_mark_all_ready_endpoint(
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    order_id: uuid.UUID,
+    request: Request,
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> KdsOrderResponse:
+    result = mark_all_kds_items_ready(
+        db,
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+        order_id=order_id,
         actor=current,
         ip_address=_client_ip(request),
     )

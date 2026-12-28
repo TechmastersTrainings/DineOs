@@ -104,6 +104,7 @@ class PublicMenuResponse(BaseModel):
     branch_name: str
     table_number: str
     assigned_waiter_name: str | None = None
+    active_session_token: str | None = None
     currency_code: str
     accepts_qr_ordering: bool
     categories: list[CategoryResponse]
