@@ -130,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         accessToken,
       });
     } finally {
+      setSessionHint(false);
       setAccessToken(null);
       setUser(null);
     }

@@ -17,7 +17,7 @@ const PORTAL_DESCRIPTIONS: Record<UserRole, string> = {
 };
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
   const router = useRouter();
   const [selectedPortal, setSelectedPortal] = useState<UserRole>("OWNER");
   const [kitchenMode, setKitchenMode] = useState(false);
@@ -32,8 +32,20 @@ export default function LoginPage() {
     setError(null);
     try {
       const user = await login(email, password);
-      if (kitchenMode && ["OWNER", "MANAGER", "SUPER_ADMIN"].includes(user.role)) {
+      if (kitchenMode) {
+        if (!["OWNER", "MANAGER", "SUPER_ADMIN"].includes(user.role)) {
+          await logout();
+          setError("Kitchen Display requires a Manager or Owner account.");
+          return;
+        }
         router.replace("/kitchen");
+        return;
+      }
+      if (user.role !== selectedPortal) {
+        await logout();
+        setError(
+          `This account is a ${user.role.replace("_", " ")} account, not ${selectedPortal.replace("_", " ")}. Please switch to the ${user.role.replace("_", " ")} tab to sign in.`,
+        );
         return;
       }
       router.replace(ROLE_HOME_ROUTE[user.role]);

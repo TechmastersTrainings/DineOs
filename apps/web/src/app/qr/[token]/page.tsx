@@ -358,25 +358,23 @@ export default function PublicQrOrderingPage() {
     <div className="relative min-h-screen bg-[#FAF9F6] text-brand-navy">
       <FloatingHotelDoodles />
 
-      <header className="sticky top-0 z-20 border-b border-orange-200/60 bg-white/65 backdrop-blur-md">
+      <header className="sticky top-0 z-20 border-b border-orange-200/60 bg-white/70 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="truncate text-base font-bold capitalize tracking-tight text-brand-navy">
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-bold capitalize tracking-tight text-brand-navy">
               {menu?.restaurant_name ?? DINEOS_BRAND.name}
             </h1>
             {menu ? (
-              <span className="shrink-0 border border-orange-200/80 bg-orange-50/80 px-2 py-0.5 text-[11px] font-semibold text-brand-blue">
-                Table {menu.table_number}
-              </span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-brand-muted">
+                <span>{menu.branch_name}</span>
+                <span className="shrink-0 border border-orange-200/90 bg-orange-50/85 px-2 py-0.5 text-[11px] font-semibold text-brand-blue">
+                  Table {menu.table_number}
+                </span>
+              </div>
             ) : null}
           </div>
-          <BrandLogo compact />
+          <BrandLogo size="lg" />
         </div>
-        {menu ? (
-          <div className="mx-auto max-w-3xl border-t border-brand-border/50 px-4 py-1 text-[11px] font-medium text-brand-muted">
-            {menu.branch_name}
-          </div>
-        ) : null}
       </header>
 
       <main className="relative z-10 mx-auto max-w-3xl space-y-5 px-4 py-6 pb-24">
@@ -456,7 +454,7 @@ export default function PublicQrOrderingPage() {
           </section>
         ) : menu ? (
           <>
-            <section className="border border-brand-border/70 bg-white/70 p-4 backdrop-blur-sm">
+            <section className="border border-brand-border/60 bg-white/35 p-4 backdrop-blur-md">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <div>
                   <p className="font-bold text-brand-navy">Hi, {guestName}</p>
@@ -487,7 +485,7 @@ export default function PublicQrOrderingPage() {
               <button
                 type="button"
                 onClick={() => void handleServiceRequest("WAITER")}
-                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/70 bg-white/70 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-sm transition-colors hover:border-brand-blue hover:bg-white/90"
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/60 bg-white/35 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-md transition-colors hover:border-brand-blue hover:bg-white/60"
               >
                 <Bell className="h-4 w-4 text-brand-blue" aria-hidden="true" />
                 <span>Call Waiter</span>
@@ -495,7 +493,7 @@ export default function PublicQrOrderingPage() {
               <button
                 type="button"
                 onClick={() => void handleServiceRequest("WATER")}
-                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/70 bg-white/70 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-sm transition-colors hover:border-brand-blue hover:bg-white/90"
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/60 bg-white/35 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-md transition-colors hover:border-brand-blue hover:bg-white/60"
               >
                 <Droplets className="h-4 w-4 text-sky-600" aria-hidden="true" />
                 <span>Water</span>
@@ -503,7 +501,7 @@ export default function PublicQrOrderingPage() {
               <button
                 type="button"
                 onClick={() => void handleServiceRequest("BILL")}
-                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/70 bg-white/70 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-sm transition-colors hover:border-brand-blue hover:bg-white/90"
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border/60 bg-white/35 px-2 py-3 text-xs font-semibold text-brand-navy backdrop-blur-md transition-colors hover:border-brand-blue hover:bg-white/60"
               >
                 <Receipt className="h-4 w-4 text-emerald-600" aria-hidden="true" />
                 <span>Ask for Bill</span>
@@ -511,7 +509,7 @@ export default function PublicQrOrderingPage() {
             </div>
 
             {/* AI Menu Helper */}
-            <section className="border border-orange-200/80 bg-white/70 p-4 backdrop-blur-sm">
+            <section className="border border-orange-200/70 bg-white/35 p-4 backdrop-blur-md">
               <div className="flex items-center gap-2 text-sm font-bold text-brand-navy">
                 <Sparkles className="h-4 w-4 text-brand-blue" aria-hidden="true" />
                 Not sure what to eat? Ask AI Helper
@@ -525,7 +523,7 @@ export default function PublicQrOrderingPage() {
                       setAiQuery(chip);
                       void handleAskAi(chip);
                     }}
-                    className="border border-brand-border bg-[#FAF9F6] px-2.5 py-1 text-[11px] font-semibold text-brand-navy transition-colors hover:border-brand-blue hover:bg-orange-50"
+                    className="border border-brand-border/70 bg-white/40 px-2.5 py-1 text-[11px] font-semibold text-brand-navy backdrop-blur-sm transition-colors hover:border-brand-blue hover:bg-white/70"
                   >
                     {chip}
                   </button>
@@ -536,7 +534,7 @@ export default function PublicQrOrderingPage() {
                   value={aiQuery}
                   onChange={(e) => setAiQuery(e.target.value)}
                   placeholder="Ask e.g. spicy veg under ₹250..."
-                  className="h-10 flex-1 border border-brand-border bg-[#FAF9F6] px-3 text-xs text-brand-navy outline-none focus:border-brand-blue focus:bg-white"
+                  className="h-10 flex-1 border border-brand-border/70 bg-white/40 px-3 text-xs text-brand-navy outline-none backdrop-blur-sm focus:border-brand-blue focus:bg-white/80"
                 />
                 <Button
                   size="sm"
@@ -622,7 +620,7 @@ export default function PublicQrOrderingPage() {
 
             {/* Colorful Sharp Square Category Cards OR Search Results OR Selected Category Items */}
             {dishSearch.trim().length > 0 ? (
-              <section className="border border-brand-border/70 bg-white/70 p-4 backdrop-blur-sm sm:p-5">
+              <section className="border border-brand-border/60 bg-white/35 p-4 backdrop-blur-md sm:p-5">
                 <div className="flex items-center justify-between gap-2 border-b border-brand-border pb-3">
                   <h2 className="text-base font-semibold text-brand-navy">Search Results</h2>
                   <button
@@ -805,7 +803,7 @@ export default function PublicQrOrderingPage() {
 
                   const catItems = categoryAll.filter((i) => i.dietary_type === activeCategoryDiet);
                   return (
-                    <section key={cat.id} className="border border-brand-border/70 bg-white/70 p-4 backdrop-blur-sm sm:p-5">
+                    <section key={cat.id} className="border border-brand-border/60 bg-white/35 p-4 backdrop-blur-md sm:p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
                         <div className="flex items-center gap-2">
                           <h2 className="text-base font-semibold text-brand-navy">{cat.name}</h2>
@@ -854,18 +852,35 @@ export default function PublicQrOrderingPage() {
                                 className="flex items-start justify-between gap-4 py-3.5"
                               >
                                 <div>
-                                  <p className="text-sm font-semibold text-brand-navy">
-                                    {item.name}
-                                    <span className="ml-2 text-[11px] font-medium text-brand-teal">
-                                      {item.dietary_type.replace("_", " ")}
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      aria-label={
+                                        item.dietary_type === "NON_VEG" ? "Non-Veg" : "Veg"
+                                      }
+                                      className={`inline-flex h-4 w-4 shrink-0 items-center justify-center border-2 ${
+                                        item.dietary_type === "NON_VEG"
+                                          ? "border-rose-600"
+                                          : "border-emerald-600"
+                                      }`}
+                                    >
+                                      <span
+                                        className={`h-2 w-2 ${
+                                          item.dietary_type === "NON_VEG"
+                                            ? "bg-rose-600"
+                                            : "bg-emerald-600"
+                                        }`}
+                                      />
                                     </span>
-                                  </p>
+                                    <p className="text-sm font-bold text-brand-navy">
+                                      {item.name}
+                                    </p>
+                                  </div>
                                   {item.description ? (
-                                    <p className="mt-0.5 text-xs text-brand-muted">
+                                    <p className="mt-1 text-xs text-brand-muted">
                                       {item.description}
                                     </p>
                                   ) : null}
-                                  <p className="mt-1 text-sm font-medium text-brand-navy">
+                                  <p className="mt-1.5 text-sm font-bold text-brand-navy">
                                     {menu.currency_code} {item.base_price}
                                   </p>
                                 </div>
@@ -1071,6 +1086,9 @@ export default function PublicQrOrderingPage() {
                 </Button>
               </div>
             </section>
+            <footer className="pt-2 text-center text-[11px] font-medium text-brand-muted">
+              DineOs, powered by TechmastersInnovation.
+            </footer>
           </>
         ) : null}
       </main>
