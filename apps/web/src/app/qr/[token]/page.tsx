@@ -18,6 +18,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { DINEOS_BRAND } from "@dineos/shared";
+import { FloatingHotelDoodles } from "@/components/qr/floating-hotel-doodles";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -353,28 +354,33 @@ export default function PublicQrOrderingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-brand-surface">
-      <header className="border-b border-brand-border bg-white">
+    <div className="relative min-h-screen bg-[#FAF9F6] text-brand-navy">
+      <FloatingHotelDoodles />
+
+      <header className="sticky top-0 z-20 border-t-[3px] border-t-brand-blue border-b border-brand-border bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
-          <div>
-            <h1 className="text-lg font-semibold text-brand-navy">
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-bold tracking-tight text-brand-navy">
               {menu?.restaurant_name ?? DINEOS_BRAND.name}
             </h1>
             {menu ? (
-              <p className="text-xs text-brand-muted">
-                {menu.branch_name} | Table {menu.table_number}
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-brand-muted">
+                <span>{menu.branch_name}</span>
+                <span className="inline-flex items-center border border-orange-200 bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-brand-blue">
+                  Table {menu.table_number}
+                </span>
+              </div>
             ) : null}
           </div>
           <BrandLogo compact />
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+      <main className="relative z-10 mx-auto max-w-3xl space-y-5 px-4 py-6 pb-24">
         {notice ? (
           <div
             role={notice.type === "error" ? "alert" : "status"}
-            className={`flex items-start gap-2.5 rounded-md border px-4 py-3 text-sm ${
+            className={`flex items-start gap-2.5 border px-4 py-3 text-sm ${
               notice.type === "error"
                 ? "border-red-200 bg-red-50 text-red-800"
                 : "border-green-200 bg-green-50 text-green-800"
@@ -390,23 +396,27 @@ export default function PublicQrOrderingPage() {
         ) : null}
 
         {loading ? (
-          <div className="rounded-lg border border-brand-border bg-white p-6 text-center text-sm text-brand-muted">
+          <div className="border border-brand-border bg-white/95 p-8 text-center text-sm text-brand-muted">
             Loading digital menu...
           </div>
         ) : menu && !guestSaved ? (
-          <section className="rounded-lg border border-brand-border bg-white p-5 sm:p-6">
-            <form onSubmit={(e) => void handleSaveGuestInfo(e)} className="space-y-4">
+          <section className="border border-brand-border border-t-[3px] border-t-brand-blue bg-white/95 p-6 shadow-sm sm:p-8">
+            <form onSubmit={(e) => void handleSaveGuestInfo(e)} className="space-y-5">
               <div>
-                <h2 className="text-base font-semibold text-brand-navy">
-                  Enter Your Details to View Menu &amp; Order
+                <div className="inline-flex items-center gap-1.5 border border-orange-200 bg-orange-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-brand-blue">
+                  <UtensilsCrossed className="h-3.5 w-3.5" aria-hidden="true" />
+                  Welcome • Table {menu.table_number}
+                </div>
+                <h2 className="mt-3 text-xl font-bold text-brand-navy">
+                  Browse Menu &amp; Order
                 </h2>
                 <p className="mt-1 text-sm text-brand-muted">
-                  Required to send your bill receipt on WhatsApp after dining.
+                  Enter your name and WhatsApp number so we can send your bill receipt after dining.
                 </p>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="qr-guest-name" className="block text-xs font-medium text-brand-navy">
+                  <label htmlFor="qr-guest-name" className="block text-xs font-semibold text-brand-navy">
                     Your Name *
                   </label>
                   <input
@@ -416,11 +426,11 @@ export default function PublicQrOrderingPage() {
                     placeholder="e.g. Shiva Bhalke"
                     value={guestName}
                     onChange={(e) => setGuestName(e.target.value)}
-                    className="mt-1 h-11 w-full rounded-md border border-brand-border bg-white px-3 text-sm text-brand-navy"
+                    className="mt-1.5 h-11 w-full border border-brand-border bg-[#FAF9F6] px-3 text-sm text-brand-navy outline-none focus:border-brand-blue focus:bg-white"
                   />
                 </div>
                 <div>
-                  <label htmlFor="qr-guest-phone" className="block text-xs font-medium text-brand-navy">
+                  <label htmlFor="qr-guest-phone" className="block text-xs font-semibold text-brand-navy">
                     WhatsApp Number *
                   </label>
                   <input
@@ -432,23 +442,23 @@ export default function PublicQrOrderingPage() {
                     placeholder="10-digit WhatsApp number"
                     value={guestPhone}
                     onChange={(e) => setGuestPhone(e.target.value)}
-                    className="mt-1 h-11 w-full rounded-md border border-brand-border bg-white px-3 text-sm text-brand-navy"
+                    className="mt-1.5 h-11 w-full border border-brand-border bg-[#FAF9F6] px-3 text-sm text-brand-navy outline-none focus:border-brand-blue focus:bg-white"
                   />
                 </div>
               </div>
-              <Button type="submit" className="h-11 w-full sm:w-auto" disabled={savingGuest}>
-                {savingGuest ? "Saving..." : "Continue to Menu"}
+              <Button type="submit" className="h-12 w-full text-sm font-semibold sm:w-auto sm:px-8" disabled={savingGuest}>
+                {savingGuest ? "Opening Menu..." : "View Menu & Order"}
               </Button>
             </form>
           </section>
         ) : menu ? (
           <>
-            <section className="border border-brand-border bg-white p-4">
+            <section className="border border-brand-border bg-white/95 p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <div>
-                  <p className="font-semibold text-brand-navy">Welcome, {guestName}</p>
+                  <p className="font-bold text-brand-navy">Hi, {guestName}</p>
                   <p className="text-xs text-brand-muted">
-                    WhatsApp receipt: {guestPhone}
+                    Receipt on WhatsApp: {guestPhone}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -461,7 +471,7 @@ export default function PublicQrOrderingPage() {
                   <button
                     type="button"
                     onClick={() => setGuestSaved(false)}
-                    className="text-xs font-medium text-brand-blue hover:underline"
+                    className="text-xs font-semibold text-brand-blue hover:underline"
                   >
                     Edit
                   </button>
@@ -469,13 +479,41 @@ export default function PublicQrOrderingPage() {
               </div>
             </section>
 
+            {/* Quick Service Request Strip */}
+            <div className="grid grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleServiceRequest("WAITER")}
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border bg-white/95 px-2 py-3 text-xs font-semibold text-brand-navy shadow-sm transition-colors hover:border-brand-blue hover:bg-orange-50/40"
+              >
+                <Bell className="h-4 w-4 text-brand-blue" aria-hidden="true" />
+                <span>Call Waiter</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleServiceRequest("WATER")}
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border bg-white/95 px-2 py-3 text-xs font-semibold text-brand-navy shadow-sm transition-colors hover:border-brand-blue hover:bg-orange-50/40"
+              >
+                <Droplets className="h-4 w-4 text-sky-600" aria-hidden="true" />
+                <span>Water</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleServiceRequest("BILL")}
+                className="flex flex-col items-center justify-center gap-1.5 border border-brand-border bg-white/95 px-2 py-3 text-xs font-semibold text-brand-navy shadow-sm transition-colors hover:border-brand-blue hover:bg-orange-50/40"
+              >
+                <Receipt className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                <span>Ask for Bill</span>
+              </button>
+            </div>
+
             {/* AI Menu Helper */}
-            <section className="border border-brand-border bg-white p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-brand-navy">
+            <section className="border border-orange-200 bg-white/95 p-4 shadow-sm">
+              <div className="flex items-center gap-2 text-sm font-bold text-brand-navy">
                 <Sparkles className="h-4 w-4 text-brand-blue" aria-hidden="true" />
-                AI Menu Helper
+                Not sure what to eat? Ask AI Helper
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {["Veg under ₹300", "Popular main course", "Jain option"].map((chip) => (
                   <button
                     key={chip}
@@ -484,18 +522,18 @@ export default function PublicQrOrderingPage() {
                       setAiQuery(chip);
                       void handleAskAi(chip);
                     }}
-                    className="border border-brand-border bg-brand-surface px-2.5 py-1 text-[11px] font-medium text-brand-navy hover:border-brand-blue"
+                    className="border border-brand-border bg-[#FAF9F6] px-2.5 py-1 text-[11px] font-semibold text-brand-navy transition-colors hover:border-brand-blue hover:bg-orange-50"
                   >
                     {chip}
                   </button>
                 ))}
               </div>
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2.5 flex gap-2">
                 <input
                   value={aiQuery}
                   onChange={(e) => setAiQuery(e.target.value)}
                   placeholder="Ask e.g. spicy veg under ₹250..."
-                  className="h-10 flex-1 border border-brand-border bg-white px-3 text-xs text-brand-navy"
+                  className="h-10 flex-1 border border-brand-border bg-[#FAF9F6] px-3 text-xs text-brand-navy outline-none focus:border-brand-blue focus:bg-white"
                 />
                 <Button
                   size="sm"
@@ -514,7 +552,7 @@ export default function PublicQrOrderingPage() {
                       return (
                         <div
                           key={rec.item_id}
-                          className="flex items-center justify-between gap-2 border border-brand-border bg-brand-surface p-2.5 text-xs"
+                          className="flex items-center justify-between gap-2 border border-brand-border bg-[#FAF9F6] p-2.5 text-xs"
                         >
                           <div>
                             <p className="font-semibold text-brand-navy">{rec.name}</p>
@@ -538,21 +576,6 @@ export default function PublicQrOrderingPage() {
                 </div>
               ) : null}
             </section>
-
-            <div className="grid grid-cols-3 gap-2">
-              <Button variant="outline" size="sm" onClick={() => void handleServiceRequest("WAITER")}>
-                <Bell className="h-3.5 w-3.5" />
-                Waiter
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => void handleServiceRequest("WATER")}>
-                <Droplets className="h-3.5 w-3.5" />
-                Water
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => void handleServiceRequest("BILL")}>
-                <Receipt className="h-3.5 w-3.5" />
-                Bill
-              </Button>
-            </div>
 
             {/* Dietary Filter Chips */}
             <div className="flex flex-wrap gap-2">
