@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Banknote,
+  Bell,
   CheckCircle2,
   ClipboardList,
   MessageCircle,
+  Printer,
   QrCode,
   Receipt,
   ShieldAlert,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { SecurityPanels } from "@/components/auth/security-panels";
 import { OrdersBoardPanel } from "@/components/orders/orders-board-panel";
-import { TablesAndQrPanel } from "@/components/tables/tables-qr-panel";
 import { Button } from "@/components/ui/button";
 import { CardModal, SquareActionCard } from "@/components/ui/square-card";
 import {
@@ -24,9 +25,18 @@ import {
   type WaiterSummaryRecord,
 } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { playWaiterReadyChime } from "@/lib/chime";
 import { publicEnv } from "@/lib/env";
 
 type WaiterTab = "orders" | "tables" | "account";
+
+interface OpenTableRecord {
+  id: string;
+  table_number: string;
+  capacity: number;
+  status: string;
+  customer_name: string | null;
+}
 
 interface TableBillInfo {
   table_id: string;
@@ -64,6 +74,9 @@ export function WaiterWorkspace() {
   const [branchId, setBranchId] = useState("");
   const [summary, setSummary] = useState<WaiterSummaryRecord | null>(null);
   const [myTables, setMyTables] = useState<TableRecord[]>([]);
+  const [openTables, setOpenTables] = useState<OpenTableRecord[]>([]);
+  const [claimingId, setClaimingId] = useState<string | null>(null);
+  const prevWaitingCountRef = useRef<number>(0);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Payment & Free Table modal state
@@ -74,6 +87,7 @@ export function WaiterWorkspace() {
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
   const [processingPay, setProcessingPay] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
   const [receiptResult, setReceiptResult] = useState<CollectPaymentResult | null>(null);
 
   const loadBranches = useCallback(async () => {
@@ -95,7 +109,7 @@ export function WaiterWorkspace() {
   const loadWaiterData = useCallback(async () => {
     if (!accessToken || !restaurantId || !branchId) return;
     try {
-      const [sum, assigned] = await Promise.all([
+      const [sum, assigned, open] = await Promise.all([
         apiRequest<WaiterSummaryRecord>(
           `/restaurants/${restaurantId}/branches/${branchId}/waiter/summary`,
           { accessToken },
@@ -104,9 +118,19 @@ export function WaiterWorkspace() {
           `/restaurants/${restaurantId}/branches/${branchId}/waiter/my-tables`,
           { accessToken },
         ),
+        apiRequest<OpenTableRecord[]>(
+          `/restaurants/${restaurantId}/branches/${branchId}/waiter/open-tables`,
+          { accessToken },
+        ),
       ]);
+      const waitingNow = open.filter((t) => t.status !== "AVAILABLE" || Boolean(t.customer_name)).length;
+      if (waitingNow > prevWaitingCountRef.current) {
+        playWaiterReadyChime();
+      }
+      prevWaitingCountRef.current = waitingNow;
       setSummary(sum);
       setMyTables(assigned);
+      setOpenTables(open);
     } catch (err) {
       setNotice({
         type: "error",
@@ -139,6 +163,7 @@ export function WaiterWorkspace() {
     setActiveTable(null);
     setBillInfo(null);
     setPayMethod(null);
+    setPayError(null);
     setReceiptResult(null);
     setCustName("");
     setCustPhone("");
@@ -147,6 +172,7 @@ export function WaiterWorkspace() {
   const openTableModal = async (table: { id: string; table_number: string }) => {
     setActiveTable(table);
     setPayMethod(null);
+    setPayError(null);
     setReceiptResult(null);
     cleanupQrBlob();
     if (!accessToken || !restaurantId || !branchId) return;
@@ -191,6 +217,7 @@ export function WaiterWorkspace() {
   const handlePaymentReceived = async () => {
     if (!activeTable || !payMethod || !accessToken || !restaurantId || !branchId) return;
     setProcessingPay(true);
+    setPayError(null);
     setNotice(null);
     try {
       const result = await apiRequest<CollectPaymentResult>(
@@ -210,18 +237,61 @@ export function WaiterWorkspace() {
         type: "success",
         text: `Payment of ₹${result.amount_collected} (${result.payment_method}) collected for Table ${result.table_number}.`,
       });
-      if (result.whatsapp_url) {
-        window.open(result.whatsapp_url, "_blank", "noopener,noreferrer");
-      }
+      await loadWaiterData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unable to mark payment received.";
+      setPayError(msg);
+      setNotice({ type: "error", text: msg });
+    } finally {
+      setProcessingPay(false);
+    }
+  };
+
+  const handleClaimTable = async (table: OpenTableRecord) => {
+    if (!accessToken || !restaurantId || !branchId) return;
+    setClaimingId(table.id);
+    setNotice(null);
+    try {
+      await apiRequest(
+        `/restaurants/${restaurantId}/branches/${branchId}/waiter/tables/${table.id}/claim`,
+        { method: "POST", accessToken },
+      );
+      setNotice({
+        type: "success",
+        text: `Table T${table.table_number} is now claimed by you.`,
+      });
       await loadWaiterData();
     } catch (err) {
       setNotice({
         type: "error",
-        text: err instanceof Error ? err.message : "Unable to mark payment received.",
+        text: err instanceof Error ? err.message : "Unable to claim table.",
       });
+      await loadWaiterData();
     } finally {
-      setProcessingPay(false);
+      setClaimingId(null);
     }
+  };
+
+  const handlePrintReceipt = () => {
+    if (!receiptResult) return;
+    const win = window.open("", "_blank", "width=380,height=640");
+    if (!win) {
+      window.print();
+      return;
+    }
+    const escaped = receiptResult.receipt_text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\*/g, "");
+    win.document.write(
+      `<!doctype html><html><head><title>Bill - Table ${receiptResult.table_number}</title>` +
+        `<style>body{font-family:monospace;padding:16px;font-size:13px;line-height:1.5;white-space:pre-wrap;color:#0c1118;}@media print{body{padding:0;}}</style>` +
+        `</head><body>${escaped}</body></html>`,
+    );
+    win.document.close();
+    win.focus();
+    win.print();
   };
 
   const handleFreeTable = async (tableId: string, tableNumber: string) => {
@@ -395,6 +465,38 @@ export function WaiterWorkspace() {
         </button>
       </nav>
 
+      {openTables.filter((t) => t.status !== "AVAILABLE" || Boolean(t.customer_name)).length > 0 ? (
+        <section className="space-y-2">
+          {openTables
+            .filter((t) => t.status !== "AVAILABLE" || Boolean(t.customer_name))
+            .map((table) => (
+              <div
+                key={table.id}
+                className="flex flex-wrap items-center justify-between gap-3 border border-orange-300 bg-orange-50 px-4 py-3 text-sm text-brand-navy"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Bell className="h-4 w-4 shrink-0 text-brand-blue" aria-hidden="true" />
+                  <div>
+                    <p className="font-semibold">
+                      New Guest: {table.customer_name || "Guest"} — Table T{table.table_number}
+                    </p>
+                    <p className="text-xs text-brand-muted">
+                      First waiter to accept will be assigned to this table.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  disabled={claimingId === table.id}
+                  onClick={() => void handleClaimTable(table)}
+                >
+                  {claimingId === table.id ? "Accepting..." : "Accept Table"}
+                </Button>
+              </div>
+            ))}
+        </section>
+      ) : null}
+
       {tab === "orders" ? (
         <OrdersBoardPanel
           allowCancel={false}
@@ -405,11 +507,46 @@ export function WaiterWorkspace() {
         />
       ) : tab === "tables" ? (
         <div className="space-y-6">
-          {myTables.length > 0 ? (
+          {openTables.length > 0 ? (
             <section className="space-y-3">
               <h2 className="text-base font-semibold text-brand-navy">
-                Assigned to You ({myTables.length})
+                Open Tables — Claim Now ({openTables.length})
               </h2>
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                {openTables.map((table) => (
+                  <SquareActionCard
+                    key={table.id}
+                    icon={UserCheck}
+                    title={`T${table.table_number}`}
+                    subtitle={
+                      claimingId === table.id
+                        ? "Accepting..."
+                        : table.customer_name
+                          ? `Guest: ${table.customer_name}`
+                          : `Tap to accept • Seats ${table.capacity}`
+                    }
+                    badge={table.status === "AVAILABLE" ? "Open" : "Waiting!"}
+                    badgeClassName={
+                      table.status === "AVAILABLE"
+                        ? "border-sky-200 bg-sky-50 text-sky-800"
+                        : "border-orange-300 bg-orange-100 text-brand-blue"
+                    }
+                    onClick={() => void handleClaimTable(table)}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          <section className="space-y-3">
+            <h2 className="text-base font-semibold text-brand-navy">
+              My Tables ({myTables.length})
+            </h2>
+            {myTables.length === 0 ? (
+              <div className="border border-brand-border bg-white p-5 text-sm text-brand-muted">
+                No tables assigned to you yet. Tap any open table above to claim it.
+              </div>
+            ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {myTables.map((table) => (
                   <SquareActionCard
@@ -427,9 +564,8 @@ export function WaiterWorkspace() {
                   />
                 ))}
               </div>
-            </section>
-          ) : null}
-          <TablesAndQrPanel allowManage={false} />
+            )}
+          </section>
         </div>
       ) : (
         <SecurityPanels showUserManagement={false} />
@@ -450,33 +586,55 @@ export function WaiterWorkspace() {
       >
         {activeTable ? (
           <div className="space-y-4">
+            {payError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2 border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800"
+              >
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-brand-error" />
+                <span>{payError}</span>
+              </div>
+            ) : null}
             {receiptResult ? (
               <div className="space-y-4">
-                <div className="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800">
-                  Paid ₹{receiptResult.amount_collected} via {receiptResult.payment_method}.
+                <div className="border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+                  Paid ₹{receiptResult.amount_collected} via {receiptResult.payment_method}. Table{" "}
+                  {receiptResult.table_number} is now <strong>FREE &amp; AVAILABLE</strong>.
                 </div>
-                {receiptResult.whatsapp_url ? (
-                  <a
-                    href={receiptResult.whatsapp_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-brand-blue px-4 text-sm font-medium text-white transition-colors hover:bg-brand-blue-hover"
+                <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap border border-brand-border bg-brand-surface p-3 font-mono text-xs text-brand-navy">
+                  {receiptResult.receipt_text.replace(/\*/g, "")}
+                </pre>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <Button
+                    variant="outline"
+                    className="h-11 w-full"
+                    onClick={handlePrintReceipt}
                   >
-                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    Send Receipt on WhatsApp ({receiptResult.customer_phone})
-                  </a>
-                ) : (
-                  <p className="text-xs text-brand-muted">
-                    No customer WhatsApp number was provided for this table session.
+                    <Printer className="h-4 w-4" aria-hidden="true" />
+                    Print Bill
+                  </Button>
+                  {receiptResult.whatsapp_url ? (
+                    <a
+                      href={receiptResult.whatsapp_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-11 w-full items-center justify-center gap-2 bg-brand-blue px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-blue-hover"
+                    >
+                      <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                      Send on WhatsApp
+                    </a>
+                  ) : (
+                    <Button variant="outline" className="h-11 w-full" disabled>
+                      No WhatsApp Number
+                    </Button>
+                  )}
+                </div>
+                {receiptResult.customer_phone ? (
+                  <p className="text-center text-xs text-brand-muted">
+                    Sending bill to {receiptResult.customer_name || "Guest"} (
+                    {receiptResult.customer_phone})
                   </p>
-                )}
-                <Button
-                  variant="outline"
-                  className="h-11 w-full"
-                  onClick={() => void handleFreeTable(activeTable.id, activeTable.table_number)}
-                >
-                  Make Table Free &amp; Available
-                </Button>
+                ) : null}
               </div>
             ) : (
               <>

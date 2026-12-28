@@ -264,6 +264,23 @@ def list_branch_orders(
         query = query.where(CustomerOrder.status == status)
     if table_id is not None:
         query = query.where(CustomerOrder.table_id == table_id)
+    if actor.role == UserRole.WAITER:
+        my_table_ids = list(
+            db.scalars(
+                select(DiningTable.id).where(
+                    DiningTable.restaurant_id == restaurant_id,
+                    DiningTable.branch_id == branch_id,
+                    DiningTable.assigned_waiter_id == actor.user.id,
+                )
+            ).all()
+        )
+        if my_table_ids:
+            query = query.where(
+                (CustomerOrder.assigned_waiter_id == actor.user.id)
+                | (CustomerOrder.table_id.in_(my_table_ids))
+            )
+        else:
+            query = query.where(CustomerOrder.assigned_waiter_id == actor.user.id)
     return list(db.scalars(query).all())
 
 

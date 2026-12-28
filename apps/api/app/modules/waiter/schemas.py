@@ -76,3 +76,11 @@ class WaiterEditOrderItemInput(BaseModel):
 class WaiterEditOrderRequest(BaseModel):
     items: list[WaiterEditOrderItemInput] = Field(min_length=1, max_length=50)
     special_instructions: str | None = Field(default=None, max_length=500)
+
+
+class WaiterOpenTableResponse(BaseModel):
+    id: uuid.UUID
+    table_number: str
+    capacity: int
+    status: str
+    customer_name: str | None = None

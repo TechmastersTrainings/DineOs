@@ -15,6 +15,7 @@ from app.modules.waiter.schemas import (
     WaiterCollectPaymentRequest,
     WaiterCollectPaymentResponse,
     WaiterEditOrderRequest,
+    WaiterOpenTableResponse,
     WaiterOrderAddItemsResponse,
     WaiterSummaryResponse,
     WaiterTableBillInfoResponse,
@@ -22,10 +23,12 @@ from app.modules.waiter.schemas import (
 from app.modules.waiter.service import (
     add_items_to_existing_order,
     build_table_upi_qr_png,
+    claim_table,
     collect_table_payment,
     edit_order_items,
     free_table,
     get_my_tables,
+    get_open_tables,
     get_table_bill_info,
     get_waiter_summary,
     request_table_bill,
@@ -73,6 +76,57 @@ def waiter_my_tables_endpoint(
         TableResponse.model_validate(t)
         for t in get_my_tables(db, restaurant_id=restaurant_id, branch_id=branch_id, actor=current)
     ]
+
+
+@waiter_router.get(
+    "/open-tables",
+    response_model=list[WaiterOpenTableResponse],
+    summary="List unassigned active tables available to claim",
+)
+def waiter_open_tables_endpoint(
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[WaiterOpenTableResponse]:
+    return get_open_tables(
+        db, restaurant_id=restaurant_id, branch_id=branch_id, actor=current
+    )
+
+
+@waiter_router.post(
+    "/tables/{table_id}/claim",
+    response_model=TableResponse,
+    summary="Atomically claim an unassigned table for the signed-in waiter",
+)
+async def waiter_claim_table_endpoint(
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    table_id: uuid.UUID,
+    request: Request,
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TableResponse:
+    table = claim_table(
+        db,
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+        table_id=table_id,
+        actor=current,
+        ip_address=_client_ip(request),
+    )
+    await ws_manager.broadcast_event(
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+        event="table.claimed",
+        payload={
+            "table_id": str(table.id),
+            "table_number": table.table_number,
+            "assigned_waiter_id": str(current.user.id),
+            "assigned_waiter_name": current.user.full_name,
+        },
+    )
+    return TableResponse.model_validate(table)
 
 
 @waiter_router.post(
@@ -212,6 +266,12 @@ async def waiter_collect_payment_endpoint(
         branch_id=branch_id,
         event="order.updated",
         payload={"table_id": str(table_id), "status": "PAID"},
+    )
+    await ws_manager.broadcast_event(
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+        event="table.updated",
+        payload={"table_id": str(table_id), "status": "AVAILABLE"},
     )
     return result
 

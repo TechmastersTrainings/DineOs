@@ -10,7 +10,9 @@ from app.core.database import get_db
 from app.core.permissions import AuthenticatedUser, assert_branch_access, get_current_user
 from app.core.rate_limit import enforce_rate_limit
 from app.core.ws_manager import ws_manager
-from app.models.enums import TableStatus
+from app.models.auth import User
+from app.models.enums import TableStatus, UserRole
+from app.models.notifications import NotificationRecord
 from app.models.tables import DiningTable
 from app.models.tenant import Branch, Restaurant
 from app.modules.tables.pdf_qr import generate_bulk_tables_qr_pdf, generate_table_qr_pdf
@@ -526,4 +528,41 @@ async def save_public_qr_guest_info_endpoint(
             event="table.updated",
             payload={"table_id": str(table.id), "status": table.status.value},
         )
+        if table.assigned_waiter_id is None:
+            waiters = list(
+                db.scalars(
+                    select(User).where(
+                        User.restaurant_id == table.restaurant_id,
+                        User.role == UserRole.WAITER,
+                        User.is_active.is_(True),
+                    )
+                ).all()
+            )
+            for waiter in waiters:
+                db.add(
+                    NotificationRecord(
+                        restaurant_id=table.restaurant_id,
+                        recipient_user_id=waiter.id,
+                        channel="IN_APP",
+                        priority="HIGH",
+                        title=f"New Guest at Table {table.table_number}",
+                        body=(
+                            f"{result.customer_name or 'Guest'} is seated at "
+                            f"Table {table.table_number}. Tap Accept Table to serve."
+                        ),
+                        delivery_status="DELIVERED",
+                    )
+                )
+            if waiters:
+                db.commit()
+            await ws_manager.broadcast_event(
+                restaurant_id=table.restaurant_id,
+                branch_id=table.branch_id,
+                event="table.guest_waiting",
+                payload={
+                    "table_id": str(table.id),
+                    "table_number": table.table_number,
+                    "customer_name": result.customer_name or "Guest",
+                },
+            )
     return result

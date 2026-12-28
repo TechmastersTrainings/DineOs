@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 import qrcode
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.audit import record_audit_log
@@ -27,6 +27,7 @@ from app.modules.waiter.schemas import (
     WaiterAddItemsRequest,
     WaiterCollectPaymentResponse,
     WaiterEditOrderItemInput,
+    WaiterOpenTableResponse,
     WaiterOrderAddItemsResponse,
     WaiterSummaryResponse,
     WaiterTableBillInfoResponse,
@@ -61,9 +62,10 @@ def get_waiter_summary(
         ).all()
     )
     assigned = [t for t in tables if t.assigned_waiter_id == actor.user.id]
+    assigned_table_ids = {t.id for t in assigned}
     available = [t for t in tables if t.status == TableStatus.AVAILABLE]
 
-    orders = list(
+    all_orders = list(
         db.scalars(
             select(CustomerOrder).where(
                 CustomerOrder.restaurant_id == restaurant_id,
@@ -72,6 +74,11 @@ def get_waiter_summary(
             )
         ).all()
     )
+    orders = [
+        o
+        for o in all_orders
+        if o.assigned_waiter_id == actor.user.id or o.table_id in assigned_table_ids
+    ]
     active = [
         o
         for o in orders
@@ -88,15 +95,17 @@ def get_waiter_summary(
             durations.append((end - start).total_seconds() / 60.0)
     avg_service = round(sum(durations) / len(durations), 1) if durations else 0.0
 
-    open_reqs = list(
-        db.scalars(
-            select(ServiceRequest.id).where(
-                ServiceRequest.restaurant_id == restaurant_id,
-                ServiceRequest.branch_id == branch_id,
-                ServiceRequest.status == "OPEN",
-            )
-        ).all()
+    open_reqs_q = select(ServiceRequest.id).where(
+        ServiceRequest.restaurant_id == restaurant_id,
+        ServiceRequest.branch_id == branch_id,
+        ServiceRequest.status == "OPEN",
     )
+    if assigned_table_ids:
+        open_reqs = list(
+            db.scalars(open_reqs_q.where(ServiceRequest.table_id.in_(assigned_table_ids))).all()
+        )
+    else:
+        open_reqs = []
 
     return WaiterSummaryResponse(
         assigned_tables_count=len(assigned),
@@ -128,6 +137,140 @@ def get_my_tables(
             .order_by(DiningTable.table_number.asc())
         ).all()
     )
+
+
+def get_open_tables(
+    db: Session,
+    *,
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    actor: AuthenticatedUser,
+) -> list[WaiterOpenTableResponse]:
+    """List active unassigned tables with any seated customer waiting for a waiter."""
+    assert_branch_access(actor, restaurant_id=restaurant_id, branch_id=branch_id)
+    tables = list(
+        db.scalars(
+            select(DiningTable)
+            .where(
+                DiningTable.restaurant_id == restaurant_id,
+                DiningTable.branch_id == branch_id,
+                DiningTable.is_active.is_(True),
+                DiningTable.assigned_waiter_id.is_(None),
+            )
+            .order_by(DiningTable.table_number.asc())
+        ).all()
+    )
+    # Show occupied tables first so waiters accept waiting guests immediately
+    tables.sort(key=lambda t: (0 if t.status != TableStatus.AVAILABLE else 1, t.table_number))
+    table_ids = [t.id for t in tables]
+    guest_by_table: dict[uuid.UUID, str | None] = {}
+    if table_ids:
+        sessions = list(
+            db.scalars(
+                select(TableSession)
+                .where(
+                    TableSession.table_id.in_(table_ids),
+                    TableSession.status == "ACTIVE",
+                )
+                .order_by(TableSession.opened_at.desc())
+            ).all()
+        )
+        for sess in sessions:
+            if sess.table_id not in guest_by_table and sess.customer_name:
+                guest_by_table[sess.table_id] = sess.customer_name
+
+    return [
+        WaiterOpenTableResponse(
+            id=t.id,
+            table_number=t.table_number,
+            capacity=t.capacity,
+            status=t.status.value,
+            customer_name=guest_by_table.get(t.id),
+        )
+        for t in tables
+    ]
+
+
+def claim_table(
+    db: Session,
+    *,
+    restaurant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    table_id: uuid.UUID,
+    actor: AuthenticatedUser,
+    ip_address: str | None,
+) -> DiningTable:
+    """Atomically lock an unassigned table to the signed-in waiter."""
+    assert_branch_access(actor, restaurant_id=restaurant_id, branch_id=branch_id)
+    exists = db.scalar(
+        select(DiningTable.id).where(
+            DiningTable.id == table_id,
+            DiningTable.restaurant_id == restaurant_id,
+            DiningTable.branch_id == branch_id,
+            DiningTable.is_active.is_(True),
+        )
+    )
+    if exists is None:
+        raise AppError(message="Table not found.", status_code=404, code="TABLE_NOT_FOUND")
+
+    result = db.execute(
+        update(DiningTable)
+        .where(
+            DiningTable.id == table_id,
+            DiningTable.restaurant_id == restaurant_id,
+            DiningTable.branch_id == branch_id,
+            DiningTable.assigned_waiter_id.is_(None),
+        )
+        .values(assigned_waiter_id=actor.user.id)
+    )
+    if result.rowcount == 0:
+        db.rollback()
+        raise AppError(
+            message="This table has already been claimed by another waiter.",
+            status_code=409,
+            code="TABLE_ALREADY_CLAIMED",
+        )
+
+    # Also assign any active unassigned orders on this table to this waiter
+    db.execute(
+        update(CustomerOrder)
+        .where(
+            CustomerOrder.table_id == table_id,
+            CustomerOrder.restaurant_id == restaurant_id,
+            CustomerOrder.branch_id == branch_id,
+            CustomerOrder.assigned_waiter_id.is_(None),
+            CustomerOrder.status.in_(
+                (
+                    OrderStatus.PENDING,
+                    OrderStatus.ACCEPTED,
+                    OrderStatus.PREPARING,
+                    OrderStatus.READY,
+                    OrderStatus.SERVED,
+                )
+            ),
+        )
+        .values(assigned_waiter_id=actor.user.id)
+    )
+
+    table = db.get(DiningTable, table_id)
+    if table is None:
+        db.rollback()
+        raise AppError(message="Table not found.", status_code=404, code="TABLE_NOT_FOUND")
+
+    record_audit_log(
+        db,
+        action="waiter.table_claimed",
+        resource_type="dining_table",
+        resource_id=table.id,
+        restaurant_id=restaurant_id,
+        actor_user_id=actor.user.id,
+        actor_role=actor.role.value,
+        details={"table_number": table.table_number},
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(table)
+    return table
 
 
 def add_items_to_existing_order(
@@ -493,7 +636,7 @@ def collect_table_payment(
                 paid_amount=Decimal("0.00"),
                 refunded_amount=Decimal("0.00"),
                 status="UNPAID",
-                created_by_user_id=actor.user.id,
+                issued_by_user_id=actor.user.id,
             )
             db.add(inv)
             db.flush()
@@ -542,7 +685,8 @@ def collect_table_payment(
         f"https://wa.me/{wa_digits}?text={urllib.parse.quote(receipt_text)}" if wa_digits else None
     )
 
-    table.status = TableStatus.CLEANING
+    table.status = TableStatus.AVAILABLE
+    table.assigned_waiter_id = None
     if session is not None:
         session.status = "CLOSED"
         session.closed_at = datetime.now(UTC)
