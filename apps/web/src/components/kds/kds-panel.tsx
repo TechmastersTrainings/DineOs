@@ -198,6 +198,32 @@ export function KdsPanel() {
     }
   };
 
+  const handleMarkAllReady = async (order: KdsOrderRecord) => {
+    if (!accessToken || !restaurantId || !branchId) return;
+    const pendingItems = order.items.filter((i) => i.prep_status !== "READY");
+    if (pendingItems.length === 0) return;
+    setNotice(null);
+    try {
+      for (const item of pendingItems) {
+        await apiRequest(
+          `/restaurants/${restaurantId}/branches/${branchId}/kds/orders/${order.id}/items/${item.id}/status`,
+          {
+            method: "POST",
+            accessToken,
+            body: JSON.stringify({ prep_status: "READY" }),
+          },
+        );
+      }
+      setNotice({ type: "success", text: `${order.order_number} marked READY.` });
+      await loadKds();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Unable to mark all items ready.",
+      });
+    }
+  };
+
   const handleItemStatus = async (
     orderId: string,
     itemId: string,
@@ -337,17 +363,20 @@ export function KdsPanel() {
         {queue.map((order) => {
           const mins = calcMinutes(order);
           const delayed = order.is_delayed || mins >= (perf?.delay_threshold_minutes ?? 15);
+          const warning = !delayed && mins >= 8;
           return (
             <SquareActionCard
               key={order.id}
-              icon={delayed ? AlertTriangle : Flame}
+              icon={delayed ? AlertTriangle : warning ? Clock : Flame}
               title={order.order_number}
               subtitle={`${order.items.length} item(s) • ${mins}m`}
-              badge={delayed ? "Delayed" : order.status}
+              badge={delayed ? "Delayed" : warning ? "Due Soon" : order.status}
               badgeClassName={
                 delayed
                   ? "border-red-200 bg-red-50 text-brand-error"
-                  : "border-orange-200 bg-orange-50 text-brand-blue"
+                  : warning
+                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                    : "border-orange-200 bg-orange-50 text-brand-blue"
               }
               onClick={() => setSelectedTicket(order)}
             />
@@ -432,6 +461,16 @@ export function KdsPanel() {
                 onClick={() => void handleAcceptOrder(selectedTicket.id)}
               >
                 Accept &amp; Start Timer
+              </Button>
+            ) : null}
+            {selectedTicket.items.some((i) => i.prep_status !== "READY") ? (
+              <Button
+                className="w-full"
+                size="sm"
+                variant="outline"
+                onClick={() => void handleMarkAllReady(selectedTicket)}
+              >
+                Mark All Items Ready
               </Button>
             ) : null}
           </div>

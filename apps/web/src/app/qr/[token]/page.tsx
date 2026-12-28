@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   Receipt,
+  Search,
   ShieldAlert,
   ShoppingBag,
   Sparkles,
@@ -48,6 +49,7 @@ export default function PublicQrOrderingPage() {
   const [savingGuest, setSavingGuest] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [dietFilter, setDietFilter] = useState<"ALL" | "VEG" | "NON_VEG" | "JAIN">("ALL");
+  const [dishSearch, setDishSearch] = useState("");
   const [aiQuery, setAiQuery] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<{
@@ -88,6 +90,25 @@ export default function PublicQrOrderingPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Silently poll order status every 10s so the live timeline updates automatically
+  useEffect(() => {
+    if (!token || myOrderNumbers.length === 0) return;
+    const hasActive = orders.some(
+      (o) =>
+        myOrderNumbers.includes(o.order_number) &&
+        !["SERVED", "COMPLETED", "CANCELLED"].includes(o.status),
+    );
+    if (!hasActive) return;
+    const timer = setInterval(() => {
+      void apiRequest<QrOrderSummary[]>(`/qr/${encodeURIComponent(token)}/orders`)
+        .then((rows) => setOrders(rows))
+        .catch(() => {
+          // ignore transient poll errors
+        });
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [token, myOrderNumbers, orders]);
 
   // Clear saved guest details whenever there is no active session on the table
   useEffect(() => {
@@ -502,8 +523,111 @@ export default function PublicQrOrderingPage() {
               ))}
             </div>
 
-            {/* Colorful Sharp Square Category Cards OR Selected Category Items */}
-            {activeCategoryId === null ? (
+            {/* Dish Search Bar */}
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={dishSearch}
+                onChange={(e) => setDishSearch(e.target.value)}
+                placeholder="Search dishes (e.g. paneer, biryani, tea)..."
+                className="h-10 w-full border border-brand-border bg-white pl-9 pr-3 text-sm text-brand-navy outline-none focus:border-brand-blue"
+              />
+            </div>
+
+            {/* Colorful Sharp Square Category Cards OR Search Results OR Selected Category Items */}
+            {dishSearch.trim().length > 0 ? (
+              <section className="border border-brand-border bg-white p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-2 border-b border-brand-border pb-3">
+                  <h2 className="text-base font-semibold text-brand-navy">Search Results</h2>
+                  <button
+                    type="button"
+                    onClick={() => setDishSearch("")}
+                    className="border border-brand-border bg-brand-surface px-2.5 py-1 text-xs font-semibold text-brand-navy"
+                  >
+                    Clear
+                  </button>
+                </div>
+                {(() => {
+                  const q = dishSearch.trim().toLowerCase();
+                  const matches = menu.items.filter(
+                    (i) =>
+                      (dietFilter === "ALL" || i.dietary_type === dietFilter) &&
+                      (i.name.toLowerCase().includes(q) ||
+                        (i.description ?? "").toLowerCase().includes(q)),
+                  );
+                  if (matches.length === 0) {
+                    return (
+                      <p className="py-6 text-center text-xs text-brand-muted">
+                        No dishes match &ldquo;{dishSearch}&rdquo;.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="divide-y divide-brand-border">
+                      {matches.map((item) => {
+                        const qty = cart[item.id]?.quantity ?? 0;
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-start justify-between gap-4 py-3.5"
+                          >
+                            <div>
+                              <p className="text-sm font-semibold text-brand-navy">
+                                {item.name}
+                                <span className="ml-2 text-[11px] font-medium text-brand-teal">
+                                  {item.dietary_type.replace("_", " ")}
+                                </span>
+                              </p>
+                              <p className="mt-1 text-sm font-medium text-brand-navy">
+                                {menu.currency_code} {item.base_price}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {qty === 0 ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => adjustQty(item, 1)}
+                                  disabled={!menu.accepts_qr_ordering}
+                                >
+                                  Add
+                                </Button>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => adjustQty(item, -1)}
+                                    className="flex h-9 w-9 items-center justify-center border border-brand-border bg-white text-brand-navy"
+                                    aria-label={`Remove one ${item.name}`}
+                                  >
+                                    <Minus className="h-3.5 w-3.5" />
+                                  </button>
+                                  <span className="w-6 text-center text-sm font-semibold">
+                                    {qty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => adjustQty(item, 1)}
+                                    className="flex h-9 w-9 items-center justify-center border border-brand-blue bg-brand-blue text-white"
+                                    aria-label={`Add one ${item.name}`}
+                                  >
+                                    <Plus className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </section>
+            ) : activeCategoryId === null ? (
               <section>
                 <h2 className="mb-3 text-base font-semibold text-brand-navy">Browse by Category</h2>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
@@ -633,7 +757,7 @@ export default function PublicQrOrderingPage() {
             )}
 
             {cartLines.length > 0 ? (
-              <section className="rounded-lg border border-brand-blue bg-white p-5">
+              <section id="qr-cart" className="rounded-lg border border-brand-blue bg-white p-5">
                 <div className="flex items-center gap-2 text-brand-navy">
                   <ShoppingBag className="h-4 w-4 text-brand-blue" />
                   <h2 className="text-base font-semibold">Your Order Cart</h2>
@@ -673,23 +797,94 @@ export default function PublicQrOrderingPage() {
                 <div className="mt-3 space-y-3">
                   {orders
                     .filter((o) => myOrderNumbers.includes(o.order_number))
-                    .map((ord) => (
-                    <div
-                      key={ord.order_number}
-                      className="rounded-md border border-brand-border bg-brand-surface p-3 text-sm"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-brand-navy">{ord.order_number}</span>
-                        <span className="text-xs font-semibold text-brand-teal">{ord.status}</span>
-                      </div>
-                      <p className="mt-1 text-xs text-brand-muted">
-                        {ord.items.map((i) => `${i.quantity}× ${i.item_name}`).join(", ")}
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-brand-navy">
-                        Total: {menu.currency_code} {ord.total_amount} (incl. tax {ord.tax_amount})
-                      </p>
-                    </div>
-                  ))}
+                    .map((ord) => {
+                      const steps = [
+                        { key: "waiter", label: "Sent to Waiter" },
+                        { key: "kitchen", label: "Sent to Kitchen" },
+                        { key: "ready", label: "Ready" },
+                        { key: "served", label: "Served" },
+                      ];
+                      const activeStep =
+                        ord.status === "PENDING"
+                          ? 0
+                          : ord.status === "ACCEPTED" || ord.status === "PREPARING"
+                            ? 1
+                            : ord.status === "READY"
+                              ? 2
+                              : ord.status === "SERVED" || ord.status === "COMPLETED"
+                                ? 3
+                                : -1;
+                      const statusLabel =
+                        ord.status === "PENDING"
+                          ? "With Waiter"
+                          : ord.status === "ACCEPTED" || ord.status === "PREPARING"
+                            ? "In Kitchen"
+                            : ord.status === "READY"
+                              ? "Ready"
+                              : ord.status === "SERVED" || ord.status === "COMPLETED"
+                                ? "Served"
+                                : ord.status;
+                      return (
+                        <div
+                          key={ord.order_number}
+                          className="border border-brand-border bg-brand-surface p-3.5 text-sm"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-brand-navy">
+                              {ord.order_number}
+                            </span>
+                            <span
+                              className={`border px-2 py-0.5 text-[11px] font-semibold ${
+                                ord.status === "CANCELLED"
+                                  ? "border-red-200 bg-red-50 text-red-700"
+                                  : ord.status === "READY"
+                                    ? "border-green-200 bg-green-50 text-green-800"
+                                    : "border-orange-200 bg-orange-50 text-brand-blue"
+                              }`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-xs text-brand-muted">
+                            {ord.items.map((i) => `${i.quantity}× ${i.item_name}`).join(", ")}
+                          </p>
+
+                          {ord.status !== "CANCELLED" ? (
+                            <div className="mt-3 grid grid-cols-4 gap-1.5">
+                              {steps.map((step, idx) => {
+                                const done = idx <= activeStep;
+                                const current = idx === activeStep;
+                                return (
+                                  <div key={step.key} className="space-y-1">
+                                    <div
+                                      className={`h-1.5 w-full ${
+                                        done ? "bg-brand-blue" : "bg-brand-border"
+                                      }`}
+                                    />
+                                    <p
+                                      className={`text-[10px] leading-tight ${
+                                        current
+                                          ? "font-semibold text-brand-blue"
+                                          : done
+                                            ? "font-medium text-brand-navy"
+                                            : "text-brand-muted"
+                                      }`}
+                                    >
+                                      {step.label}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : null}
+
+                          <p className="mt-2.5 text-xs font-medium text-brand-navy">
+                            Total: {menu.currency_code} {ord.total_amount} (incl. tax{" "}
+                            {ord.tax_amount})
+                          </p>
+                        </div>
+                      );
+                    })}
                 </div>
               </section>
             ) : null}
@@ -722,6 +917,31 @@ export default function PublicQrOrderingPage() {
           </>
         ) : null}
       </main>
+      {menu && cartLines.length > 0 ? (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-brand-blue bg-brand-navy px-4 py-3 text-white pb-safe">
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
+            <div className="text-sm">
+              <span className="font-semibold">
+                {cartLines.reduce((sum, l) => sum + l.quantity, 0)} item(s)
+              </span>
+              <span className="mx-2 opacity-60">•</span>
+              <span className="font-semibold">
+                {menu.currency_code} {subtotal.toFixed(2)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                document.getElementById("qr-cart")?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="inline-flex h-9 items-center gap-1.5 bg-brand-blue px-4 text-xs font-semibold text-white"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+              View Cart
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -21,39 +21,19 @@ const features = [
   },
 ];
 
-const plans = [
-  {
-    name: "DineOS Standard",
-    price: "₹1,499",
-    note: "first month • then ₹999 / month",
-    points: [
-      "Complete onboarding & QR table setup",
-      "QR ordering, digital menu & AI helper",
-      "Waiter, Kitchen (KDS) & Owner portals",
-      "WhatsApp receipts, inventory & reports",
-    ],
-    cta: "Get Started",
-  },
-  {
-    name: "Monthly Renewal",
-    price: "₹999",
-    note: "per month • from month 2 onwards",
-    points: [
-      "Unlimited table QR orders",
-      "Real-time kitchen & waiter alerts",
-      "Auto-86 stock sync & EOD summary",
-      "GST billing, analytics & support",
-    ],
-    cta: "Start Now",
-  },
-  {
-    name: "Enterprise",
-    price: "Custom",
-    note: "for larger chains",
-    points: ["Unlimited branch options", "Multi-branch reports", "Priority support"],
-    cta: "Contact Us",
-  },
-];
+const pricingPlan = {
+  name: "DineOS All-in-One",
+  price: "₹1,499",
+  note: "first time • then ₹999 / month",
+  points: [
+    "Complete onboarding & QR table setup",
+    "QR ordering, digital menu & AI helper",
+    "Waiter, Kitchen (KDS) & Owner portals",
+    "WhatsApp receipts, GST billing & reports",
+    "Auto-86 stock sync & EOD summary",
+  ],
+  cta: "Get Started",
+};
 
 const faqs = [
   {
@@ -221,31 +201,26 @@ export default function HomePage() {
           <div className="mx-auto max-w-5xl px-4 sm:px-6">
             <h2 className="text-xl font-semibold text-brand-navy">Simple pricing</h2>
             <p className="mt-1 text-sm text-brand-muted">Prices exclude GST. No hidden fees.</p>
-            <div className="mt-6 grid gap-5 sm:grid-cols-3">
-              {plans.map((plan) => (
-                <div
-                  key={plan.name}
-                  className="flex flex-col rounded-md border border-brand-border bg-white p-6"
+            <div className="mt-6 max-w-md">
+              <div className="flex flex-col rounded-md border border-brand-blue bg-white p-6">
+                <h3 className="text-base font-semibold text-brand-navy">{pricingPlan.name}</h3>
+                <p className="mt-3 text-3xl font-semibold text-brand-navy">{pricingPlan.price}</p>
+                <p className="mt-1 text-sm font-medium text-brand-blue">{pricingPlan.note}</p>
+                <ul className="mt-5 space-y-2.5 text-sm text-brand-muted">
+                  {pricingPlan.points.map((point) => (
+                    <li key={point} className="flex items-center gap-2">
+                      <Check className="h-4 w-4 shrink-0 text-brand-blue" aria-hidden="true" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/onboard"
+                  className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-brand-blue px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90"
                 >
-                  <h3 className="text-base font-semibold text-brand-navy">{plan.name}</h3>
-                  <p className="mt-3 text-2xl font-semibold text-brand-navy">{plan.price}</p>
-                  <p className="text-xs text-brand-muted">{plan.note}</p>
-                  <ul className="mt-5 flex-1 space-y-2 text-sm text-brand-muted">
-                    {plan.points.map((point) => (
-                      <li key={point} className="flex items-center gap-2">
-                        <Check className="h-4 w-4 shrink-0 text-brand-blue" aria-hidden="true" />
-                        <span>{point}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Link
-                    href="/onboard"
-                    className="mt-6 inline-flex h-10 items-center justify-center rounded-md border border-brand-border bg-white px-4 text-sm font-medium text-brand-navy transition-colors hover:bg-brand-surface"
-                  >
-                    {plan.cta}
-                  </Link>
-                </div>
-              ))}
+                  {pricingPlan.cta}
+                </Link>
+              </div>
             </div>
           </div>
         </section>

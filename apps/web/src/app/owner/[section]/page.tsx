@@ -19,7 +19,14 @@ export default function OwnerSectionPage() {
   return (
     <PortalGuard allowedRole="OWNER">
       <PortalShell role="OWNER" title={section.label} subtitle={section.description}>
-        <div className="mb-5">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-brand-muted">
+            <Link href="/owner" className="font-medium text-brand-navy hover:underline">
+              Owner Workspace
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span className="font-semibold text-brand-blue">{section.label}</span>
+          </nav>
           <Link
             href="/owner"
             className="inline-flex items-center gap-1.5 rounded-md border border-brand-border bg-white px-3 py-2 text-sm font-medium text-brand-navy transition-colors hover:bg-brand-surface"
